@@ -1,0 +1,12 @@
+{
+    "[python]": {
+        "editor.formatOnSave": false,
+        "editor.defaultFormatter": null,
+        "editor.codeActionsOnSave": {}
+    },
+    "ruff.enable": false,
+    "ruff.organizeImports": false,
+    "ruff.fixAll": false,
+    "python.formatting.provider": "none",
+    "editor.formatOnSave": false
+}

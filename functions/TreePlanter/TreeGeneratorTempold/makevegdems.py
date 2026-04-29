@@ -74,10 +74,20 @@ def vegunitsgeneration(buildings, vegdem, vegdem2, ttype, height, trunk, dia, ro
             vegdemtemp[int(rowmin):int(rowmin + rowmax), int(colmin):int(colmin + colmax)] = trees * 0
             vegdem2temp[int(rowmin):int(rowmin + rowmax), int(colmin):int(colmin + colmax)] = treetrunkunder * 0
     else:  # add trees
+        # Where two vegetation units stack, fuse them into a synthetic tree:
+        # canopy = max of both, trunk = min of both. The lower trunk wins so
+        # the pergola rule downstream (sum==4 in shadowingfunction_20 /
+        # _wallheight_23) only clears light below the shorter trunk gap,
+        # preserving the shorter unit's shadow above that height.
+        # NB: synthetic_trunk must be captured BEFORE the -1000 sentinel pass,
+        # otherwise existing bushes (vegdem2 == 0) get flipped to -1000.
+        superposed = (vegdem > 0) & (vegdemtemp > 0)
+        synthetic_trunk = np.minimum(vegdem2, vegdem2temp)
         vegdem = np.maximum(vegdem, vegdemtemp)
         vegdem2temp[vegdemtemp == 0] = -1000
         vegdem2[vegdem2 == 0] = -1000
         vegdem2 = np.maximum(vegdem2, vegdem2temp)
+        vegdem2[superposed] = synthetic_trunk[superposed]
 
     vegdem = vegdem * buildings  # remove vegetation from building pixels
     vegdem2 = vegdem2 * buildings  # remove vegetation from building pixels
