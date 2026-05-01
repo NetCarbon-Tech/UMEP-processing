@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 
-"""
-/***************************************************************************
+"""/***************************************************************************
  ProcessingUMEP
                                  A QGIS plugin
  UMEP for processing toolbox
@@ -30,25 +29,21 @@ __copyright__ = '(C) 2020 by Fredrik Lindberg'
 
 __revision__ = '$Format:%H$'
 
-from qgis.PyQt.QtCore import QCoreApplication, QDate, QTime, Qt, QVariant
-from qgis.core import (QgsProcessing,
-                       QgsProcessingAlgorithm,
-                       QgsProcessingParameterString,
-                       QgsProcessingParameterBoolean,
-                       QgsProcessingParameterNumber,
-                       QgsProcessingParameterFolderDestination,
-                       QgsProcessingParameterRasterDestination,
-                       QgsProcessingParameterFileDestination,
-                       QgsProcessingParameterFile,
-                       QgsProcessingException,
-                       QgsProcessingParameterDefinition,
-                       QgsProcessingParameterEnum,
-                       QgsProcessingParameterFeatureSource,
-                       QgsProcessingParameterField,
-                       QgsProcessingParameterRasterLayer,
-                       QgsVectorLayer)
-from processing.gui.wrappers import WidgetWrapper
-from qgis.PyQt.QtWidgets import QDateEdit, QTimeEdit
+from qgis.PyQt.QtCore import QCoreApplication, QVariant
+from qgis.core import (
+    QgsProcessing,
+    QgsProcessingAlgorithm,
+    QgsProcessingParameterBoolean,
+    QgsProcessingParameterNumber,
+    QgsProcessingParameterFolderDestination,
+    QgsProcessingParameterFile,
+    QgsProcessingException,
+    QgsProcessingParameterDefinition,
+    QgsProcessingParameterEnum,
+    QgsProcessingParameterFeatureSource,
+    QgsProcessingParameterField,
+    QgsProcessingParameterRasterLayer,
+)
 import numpy as np
 import pandas as pd
 from osgeo import gdal, osr
@@ -56,12 +51,13 @@ from osgeo.gdalconst import *
 import os
 from qgis.PyQt.QtGui import QIcon
 import inspect
-from pathlib import Path, PurePath
-from ..util.misc import get_ders, saveraster
+from pathlib import Path
+from ..util.misc import saveraster
 import zipfile
 from osgeo.gdalconst import *
-from ..util.SEBESOLWEIGCommonFiles.Solweig_v2015_metdata_noload import Solweig_2015a_metdata_noload
-from ..util.SEBESOLWEIGCommonFiles import Solweig_v2015_metdata_noload as metload
+from ..util.SEBESOLWEIGCommonFiles.Solweig_v2015_metdata_noload import (
+    Solweig_2015a_metdata_noload,
+)
 from ..util.SEBESOLWEIGCommonFiles.clearnessindex_2013b import clearnessindex_2013b
 from ..functions.SOLWEIGpython.Tgmaps_v1 import Tgmaps_v1
 from ..functions.SOLWEIGpython import Solweig_2022a_calc_forprocessing as so
@@ -80,21 +76,18 @@ import json
 # For "Save necessary rasters for TreePlanter tool"
 from shutil import copyfile
 
-import time
 
 #
-import datetime
+
 
 class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
-    """
-    This algorithm is a processing version of SOLWEIG
-    """
+    """This algorithm is a processing version of SOLWEIG"""
 
     # Constants used to refer to parameters and outputs. They will be
     # used when calling the algorithm from another algorithm, or when
     # calling from the QGIS console.
-    
-    #Spatial data
+
+    # Spatial data
     INPUT_DSM = 'INPUT_DSM'
     INPUT_SVF = 'INPUT_SVF'
     INPUT_CDSM = 'INPUT_CDSM'
@@ -114,24 +107,24 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
     INPUT_WALLSCHEME = 'INPUT_WALLSCHEME'
     WALLTEMP_NETCDF = 'WALLTEMP_NETCDF'
 
-    #Enivornmental parameters
+    # Enivornmental parameters
     ALBEDO_WALLS = 'ALBEDO_WALLS'
     ALBEDO_GROUND = 'ALBEDO_GROUND'
     EMIS_WALLS = 'EMIS_WALLS'
     EMIS_GROUND = 'EMIS_GROUND'
     WALL_TYPE = 'WALL_TYPE'
 
-    #Tmrt parameters
+    # Tmrt parameters
     ABS_S = 'ABS_S'
     ABS_L = 'ABS_L'
     POSTURE = 'POSTURE'
 
-    #Meteorology
+    # Meteorology
     INPUT_MET = 'INPUTMET'
     ONLYGLOBAL = 'ONLYGLOBAL'
     UTC = 'UTC'
 
-    #PET parameters
+    # PET parameters
     AGE = 'AGE'
     ACTIVITY = 'ACTIVITY'
     CLO = 'CLO'
@@ -140,7 +133,7 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
     SEX = 'SEX'
     SENSOR_HEIGHT = 'SENSOR_HEIGHT'
 
-    #Optional settings
+    # Optional settings
     WOI_FILE = 'WOI_FILE'
     WOI_FIELD = 'WOI_FIELD'
     # POI = 'POI'
@@ -148,7 +141,7 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
     POI_FIELD = 'POI_FIELD'
     CYL = 'CYL'
 
-    #Output
+    # Output
     OUTPUT_DIR = 'OUTPUT_DIR'
     OUTPUT_TMRT = 'OUTPUT_TMRT'
     OUTPUT_LUP = 'OUTPUT_LUP'
@@ -158,189 +151,476 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
     OUTPUT_SH = 'OUTPUT_SH'
     OUTPUT_TREEPLANTER = 'OUTPUT_TREEPLANTER'
 
-
     def initAlgorithm(self, config):
-        #spatial
-        self.addParameter(QgsProcessingParameterRasterLayer(self.INPUT_DSM,
-            self.tr('Building and ground Digital Surface Model (DSM)'), None, optional=False))
-        self.addParameter(QgsProcessingParameterFile(self.INPUT_SVF,
-            self.tr('Sky View Factor grids (.zip)'), extension='zip'))
-        self.addParameter(QgsProcessingParameterRasterLayer(self.INPUT_HEIGHT,
-            self.tr('Wall height raster'), '', optional=False))
-        self.addParameter(QgsProcessingParameterRasterLayer(self.INPUT_ASPECT,
-            self.tr('Wall aspect raster'), '', optional=False))
-        self.addParameter(QgsProcessingParameterRasterLayer(self.INPUT_CDSM,
-            self.tr('Vegetation Canopy DSM'), '', optional=True))
-        self.addParameter(QgsProcessingParameterNumber(self.TRANS_VEG,
-            self.tr('Transmissivity of light through vegetation (%):'),
-            QgsProcessingParameterNumber.Integer,
-            QVariant(3), True, minValue=0, maxValue=100))
-        
-        self.addParameter(QgsProcessingParameterNumber(self.LEAF_START,
-            self.tr('First day of year with leaves on trees (if deciduous)'), QgsProcessingParameterNumber.Integer,
-            QVariant(97), False, minValue=0, maxValue=366))
+        # spatial
+        self.addParameter(
+            QgsProcessingParameterRasterLayer(
+                self.INPUT_DSM,
+                self.tr('Building and ground Digital Surface Model (DSM)'),
+                None,
+                optional=False,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterFile(
+                self.INPUT_SVF, self.tr('Sky View Factor grids (.zip)'), extension='zip'
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterRasterLayer(
+                self.INPUT_HEIGHT, self.tr('Wall height raster'), '', optional=False
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterRasterLayer(
+                self.INPUT_ASPECT, self.tr('Wall aspect raster'), '', optional=False
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterRasterLayer(
+                self.INPUT_CDSM, self.tr('Vegetation Canopy DSM'), '', optional=True
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterNumber(
+                self.TRANS_VEG,
+                self.tr('Transmissivity of light through vegetation (%):'),
+                QgsProcessingParameterNumber.Integer,
+                QVariant(3),
+                True,
+                minValue=0,
+                maxValue=100,
+            )
+        )
 
-        self.addParameter(QgsProcessingParameterNumber(self.LEAF_END,
-            self.tr('Last day of year with leaves on trees (if deciduous)'), QgsProcessingParameterNumber.Integer,
-            QVariant(300), False, minValue=0, maxValue=366))
+        self.addParameter(
+            QgsProcessingParameterNumber(
+                self.LEAF_START,
+                self.tr('First day of year with leaves on trees (if deciduous)'),
+                QgsProcessingParameterNumber.Integer,
+                QVariant(97),
+                False,
+                minValue=0,
+                maxValue=366,
+            )
+        )
 
-        self.addParameter(QgsProcessingParameterBoolean(self.CONIFER_TREES,
-            self.tr("Coniferous trees (deciduous default)"), defaultValue=False))
-        
-        self.addParameter(QgsProcessingParameterRasterLayer(self.INPUT_TDSM,
-            self.tr('Vegetation Trunk-zone DSM'), '', optional=True))
-        self.addParameter(QgsProcessingParameterNumber(self.INPUT_THEIGHT,
-            self.tr("Trunk zone height (percent of Canopy Height). Used if no Vegetation Trunk-zone DSM is loaded"),
-            QgsProcessingParameterNumber.Double,
-            QVariant(25.0), optional=True, minValue=0.1, maxValue=99.9))
-        self.addParameter(QgsProcessingParameterRasterLayer(self.INPUT_LC,
-            self.tr('UMEP land cover grid'), '', optional=True))
-        self.addParameter(QgsProcessingParameterBoolean(self.USE_LC_BUILD,
-            self.tr("Use land cover grid to derive building grid"), defaultValue=False, optional=True))
-        self.addParameter(QgsProcessingParameterRasterLayer(self.INPUT_DEM,
-            self.tr('Digital Elevation Model (DEM)'), '', optional=True))
-        self.addParameter(QgsProcessingParameterBoolean(self.SAVE_BUILD,
-            self.tr("Save generated building grid"), defaultValue=False, optional=True))
-        self.addParameter(QgsProcessingParameterFile(self.INPUT_ANISO,
-            self.tr('Shadow maps used for anisotropic model for sky diffuse and longwave radiation (.npz)'), extension='npz', optional=True))
-        self.addParameter(QgsProcessingParameterFile(self.INPUT_WALLSCHEME,
-            self.tr('Voxel data for wall temperature parameterization (.npz)'), extension='npz', optional=True))
-        self.addParameter(QgsProcessingParameterBoolean(self.WALLTEMP_NETCDF,
-            self.tr("Save wall temperatures as NetCDF"), defaultValue=False, optional=True))        
+        self.addParameter(
+            QgsProcessingParameterNumber(
+                self.LEAF_END,
+                self.tr('Last day of year with leaves on trees (if deciduous)'),
+                QgsProcessingParameterNumber.Integer,
+                QVariant(300),
+                False,
+                minValue=0,
+                maxValue=366,
+            )
+        )
 
-        #Environmental parameters
+        self.addParameter(
+            QgsProcessingParameterBoolean(
+                self.CONIFER_TREES,
+                self.tr('Coniferous trees (deciduous default)'),
+                defaultValue=False,
+            )
+        )
+
+        self.addParameter(
+            QgsProcessingParameterRasterLayer(
+                self.INPUT_TDSM, self.tr('Vegetation Trunk-zone DSM'), '', optional=True
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterNumber(
+                self.INPUT_THEIGHT,
+                self.tr(
+                    'Trunk zone height (percent of Canopy Height). Used if no Vegetation Trunk-zone DSM is loaded'
+                ),
+                QgsProcessingParameterNumber.Double,
+                QVariant(25.0),
+                optional=True,
+                minValue=0.1,
+                maxValue=99.9,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterRasterLayer(
+                self.INPUT_LC, self.tr('UMEP land cover grid'), '', optional=True
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterBoolean(
+                self.USE_LC_BUILD,
+                self.tr('Use land cover grid to derive building grid'),
+                defaultValue=False,
+                optional=True,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterRasterLayer(
+                self.INPUT_DEM,
+                self.tr('Digital Elevation Model (DEM)'),
+                '',
+                optional=True,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterBoolean(
+                self.SAVE_BUILD,
+                self.tr('Save generated building grid'),
+                defaultValue=False,
+                optional=True,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterFile(
+                self.INPUT_ANISO,
+                self.tr(
+                    'Shadow maps used for anisotropic model for sky diffuse and longwave radiation (.npz)'
+                ),
+                extension='npz',
+                optional=True,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterFile(
+                self.INPUT_WALLSCHEME,
+                self.tr('Voxel data for wall temperature parameterization (.npz)'),
+                extension='npz',
+                optional=True,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterBoolean(
+                self.WALLTEMP_NETCDF,
+                self.tr('Save wall temperatures as NetCDF'),
+                defaultValue=False,
+                optional=True,
+            )
+        )
+
+        # Environmental parameters
         # self.addParameter(QgsProcessingParameterNumber(self.EFFUS_WALL,
         #     self.tr('Wall type (only with wall scheme)'), QgsProcessingParameterNumber.Integer,
         #     QVariant(1065), False, minValue=0, maxValue=20000))
-        self.wallType = ((self.tr('Brick'), '0'),
-                   (self.tr('Concrete'), '1'),
-                   (self.tr('Wood'), '2'))
-        self.addParameter(QgsProcessingParameterEnum(self.WALL_TYPE,
-                                                self.tr('Wall type (only with wall scheme)'),
-                                                options=[i[0] for i in self.wallType],
-                                                defaultValue=0))
-        self.addParameter(QgsProcessingParameterNumber(self.ALBEDO_WALLS,
-            self.tr('Albedo (walls)'), QgsProcessingParameterNumber.Double,
-            QVariant(0.20), False, minValue=0, maxValue=1))
-        self.addParameter(QgsProcessingParameterNumber(self.ALBEDO_GROUND,
-            self.tr('Albedo (ground)'), QgsProcessingParameterNumber.Double,
-            QVariant(0.15), False, minValue=0, maxValue=1))        
-        self.addParameter(QgsProcessingParameterNumber(self.EMIS_WALLS,
-            self.tr('Emissivity (walls)'), QgsProcessingParameterNumber.Double,
-            QVariant(0.90), False, minValue=0, maxValue=1)) 
-        self.addParameter(QgsProcessingParameterNumber(self.EMIS_GROUND,
-            self.tr('Emissivity (ground)'), QgsProcessingParameterNumber.Double,
-            QVariant(0.95), False, minValue=0, maxValue=1))
+        self.wallType = (
+            (self.tr('Brick'), '0'),
+            (self.tr('Concrete'), '1'),
+            (self.tr('Wood'), '2'),
+        )
+        self.addParameter(
+            QgsProcessingParameterEnum(
+                self.WALL_TYPE,
+                self.tr('Wall type (only with wall scheme)'),
+                options=[i[0] for i in self.wallType],
+                defaultValue=0,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterNumber(
+                self.ALBEDO_WALLS,
+                self.tr('Albedo (walls)'),
+                QgsProcessingParameterNumber.Double,
+                QVariant(0.20),
+                False,
+                minValue=0,
+                maxValue=1,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterNumber(
+                self.ALBEDO_GROUND,
+                self.tr('Albedo (ground)'),
+                QgsProcessingParameterNumber.Double,
+                QVariant(0.15),
+                False,
+                minValue=0,
+                maxValue=1,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterNumber(
+                self.EMIS_WALLS,
+                self.tr('Emissivity (walls)'),
+                QgsProcessingParameterNumber.Double,
+                QVariant(0.90),
+                False,
+                minValue=0,
+                maxValue=1,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterNumber(
+                self.EMIS_GROUND,
+                self.tr('Emissivity (ground)'),
+                QgsProcessingParameterNumber.Double,
+                QVariant(0.95),
+                False,
+                minValue=0,
+                maxValue=1,
+            )
+        )
 
-        #Tmrt parameters
-        self.addParameter(QgsProcessingParameterNumber(self.ABS_S,
-            self.tr('Absorption of shortwave radiation of human body'), QgsProcessingParameterNumber.Double,
-            QVariant(0.70), False, minValue=0, maxValue=1))
-        self.addParameter(QgsProcessingParameterNumber(self.ABS_L,
-            self.tr('Absorption of longwave radiation of human body'), QgsProcessingParameterNumber.Double,
-            QVariant(0.95), False, minValue=0, maxValue=1))
-        self.addParameter(QgsProcessingParameterEnum(
-            self.POSTURE, self.tr('Posture of human body'), ['Standing', 'Sitting'], defaultValue=0))
-        self.addParameter(QgsProcessingParameterBoolean(self.CYL,
-            self.tr("Consider human as cylinder instead of box"), defaultValue=True))
+        # Tmrt parameters
+        self.addParameter(
+            QgsProcessingParameterNumber(
+                self.ABS_S,
+                self.tr('Absorption of shortwave radiation of human body'),
+                QgsProcessingParameterNumber.Double,
+                QVariant(0.70),
+                False,
+                minValue=0,
+                maxValue=1,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterNumber(
+                self.ABS_L,
+                self.tr('Absorption of longwave radiation of human body'),
+                QgsProcessingParameterNumber.Double,
+                QVariant(0.95),
+                False,
+                minValue=0,
+                maxValue=1,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterEnum(
+                self.POSTURE,
+                self.tr('Posture of human body'),
+                ['Standing', 'Sitting'],
+                defaultValue=0,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterBoolean(
+                self.CYL,
+                self.tr('Consider human as cylinder instead of box'),
+                defaultValue=True,
+            )
+        )
 
-        #Meteorology
-        self.addParameter(QgsProcessingParameterFile(self.INPUT_MET,
-            self.tr('Input meteorological file (.txt)'), extension='txt'))
-        self.addParameter(QgsProcessingParameterBoolean(self.ONLYGLOBAL,
-            self.tr("Estimate diffuse and direct shortwave radiation from global radiation"), defaultValue=False))
-        self.addParameter(QgsProcessingParameterNumber(self.UTC,
-            self.tr('Coordinated Universal Time (UTC) '),
-            QgsProcessingParameterNumber.Integer,
-            QVariant(0), False, minValue=-12, maxValue=12)) 
+        # Meteorology
+        self.addParameter(
+            QgsProcessingParameterFile(
+                self.INPUT_MET,
+                self.tr('Input meteorological file (.txt)'),
+                extension='txt',
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterBoolean(
+                self.ONLYGLOBAL,
+                self.tr(
+                    'Estimate diffuse and direct shortwave radiation from global radiation'
+                ),
+                defaultValue=False,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterNumber(
+                self.UTC,
+                self.tr('Coordinated Universal Time (UTC) '),
+                QgsProcessingParameterNumber.Integer,
+                QVariant(0),
+                False,
+                minValue=-12,
+                maxValue=12,
+            )
+        )
 
         # ADVANCED PARAMETERS
-        woifile = QgsProcessingParameterFeatureSource(self.WOI_FILE,
-            self.tr('Vector point file including Wall of Interest(s) for output with wall surface temperatures'), [QgsProcessing.TypeVectorPoint], optional=True)
-        woifile.setFlags(woifile.flags() | QgsProcessingParameterDefinition.FlagAdvanced)
+        woifile = QgsProcessingParameterFeatureSource(
+            self.WOI_FILE,
+            self.tr(
+                'Vector point file including Wall of Interest(s) for output with wall surface temperatures'
+            ),
+            [QgsProcessing.TypeVectorPoint],
+            optional=True,
+        )
+        woifile.setFlags(
+            woifile.flags() | QgsProcessingParameterDefinition.FlagAdvanced
+        )
         self.addParameter(woifile)
-        woi_field = QgsProcessingParameterField(self.WOI_FIELD,
-            self.tr('Wall ID field'),'', self.WOI_FILE, QgsProcessingParameterField.Numeric, optional=True)
-        woi_field.setFlags(woi_field.flags() | QgsProcessingParameterDefinition.FlagAdvanced)
-        self.addParameter(woi_field)       
-        
-        #POIs for thermal comfort estimations
+        woi_field = QgsProcessingParameterField(
+            self.WOI_FIELD,
+            self.tr('Wall ID field'),
+            '',
+            self.WOI_FILE,
+            QgsProcessingParameterField.Numeric,
+            optional=True,
+        )
+        woi_field.setFlags(
+            woi_field.flags() | QgsProcessingParameterDefinition.FlagAdvanced
+        )
+        self.addParameter(woi_field)
+
+        # POIs for thermal comfort estimations
         # poi = QgsProcessingParameterBoolean(self.POI,
         #     self.tr("Include Point of Interest(s) for thermal comfort calculations (PET and UTCI)"), defaultValue=False)
         # poi.setFlags(poi.flags() | QgsProcessingParameterDefinition.FlagAdvanced)
         # self.addParameter(poi)
-        poifile = QgsProcessingParameterFeatureSource(self.POI_FILE,
-            self.tr('Vector point file including Point of Interest(s) for thermal comfort calculations (PET and UTCI)'), [QgsProcessing.TypeVectorPoint], optional=True)
-        poifile.setFlags(poifile.flags() | QgsProcessingParameterDefinition.FlagAdvanced)
+        poifile = QgsProcessingParameterFeatureSource(
+            self.POI_FILE,
+            self.tr(
+                'Vector point file including Point of Interest(s) for thermal comfort calculations (PET and UTCI)'
+            ),
+            [QgsProcessing.TypeVectorPoint],
+            optional=True,
+        )
+        poifile.setFlags(
+            poifile.flags() | QgsProcessingParameterDefinition.FlagAdvanced
+        )
         self.addParameter(poifile)
-        poi_field = QgsProcessingParameterField(self.POI_FIELD,
-            self.tr('ID field'),'', self.POI_FILE, QgsProcessingParameterField.Numeric, optional=True)
-        poi_field.setFlags(poi_field.flags() | QgsProcessingParameterDefinition.FlagAdvanced)
+        poi_field = QgsProcessingParameterField(
+            self.POI_FIELD,
+            self.tr('ID field'),
+            '',
+            self.POI_FILE,
+            QgsProcessingParameterField.Numeric,
+            optional=True,
+        )
+        poi_field.setFlags(
+            poi_field.flags() | QgsProcessingParameterDefinition.FlagAdvanced
+        )
         self.addParameter(poi_field)
 
-        #PET parameters
-        age = QgsProcessingParameterNumber(self.AGE, self.tr('Age (yy)'),
-                QgsProcessingParameterNumber.Integer,
-                QVariant(35), optional=True, minValue=0, maxValue=120)
+        # PET parameters
+        age = QgsProcessingParameterNumber(
+            self.AGE,
+            self.tr('Age (yy)'),
+            QgsProcessingParameterNumber.Integer,
+            QVariant(35),
+            optional=True,
+            minValue=0,
+            maxValue=120,
+        )
         age.setFlags(age.flags() | QgsProcessingParameterDefinition.FlagAdvanced)
         self.addParameter(age)
-        act = QgsProcessingParameterNumber(self.ACTIVITY, self.tr('Activity (W)'),
-                QgsProcessingParameterNumber.Double,
-                QVariant(80), optional=True, minValue=0, maxValue=1000)
+        act = QgsProcessingParameterNumber(
+            self.ACTIVITY,
+            self.tr('Activity (W)'),
+            QgsProcessingParameterNumber.Double,
+            QVariant(80),
+            optional=True,
+            minValue=0,
+            maxValue=1000,
+        )
         act.setFlags(act.flags() | QgsProcessingParameterDefinition.FlagAdvanced)
         self.addParameter(act)
-        clo = QgsProcessingParameterNumber(self.CLO, self.tr('Clothing (clo)'),
-                QgsProcessingParameterNumber.Double,
-                QVariant(0.9), optional=True, minValue=0, maxValue=10)
+        clo = QgsProcessingParameterNumber(
+            self.CLO,
+            self.tr('Clothing (clo)'),
+            QgsProcessingParameterNumber.Double,
+            QVariant(0.9),
+            optional=True,
+            minValue=0,
+            maxValue=10,
+        )
         clo.setFlags(clo.flags() | QgsProcessingParameterDefinition.FlagAdvanced)
         self.addParameter(clo)
-        wei = QgsProcessingParameterNumber(self.WEIGHT, self.tr('Weight (kg)'),
-                QgsProcessingParameterNumber.Integer,
-                QVariant(75), optional=True, minValue=0, maxValue=500) 
+        wei = QgsProcessingParameterNumber(
+            self.WEIGHT,
+            self.tr('Weight (kg)'),
+            QgsProcessingParameterNumber.Integer,
+            QVariant(75),
+            optional=True,
+            minValue=0,
+            maxValue=500,
+        )
         wei.setFlags(wei.flags() | QgsProcessingParameterDefinition.FlagAdvanced)
         self.addParameter(wei)
-        hei = QgsProcessingParameterNumber(self.HEIGHT, self.tr('Height (cm)'),
-                QgsProcessingParameterNumber.Integer,
-                QVariant(180), optional=True, minValue=0, maxValue=250) 
+        hei = QgsProcessingParameterNumber(
+            self.HEIGHT,
+            self.tr('Height (cm)'),
+            QgsProcessingParameterNumber.Integer,
+            QVariant(180),
+            optional=True,
+            minValue=0,
+            maxValue=250,
+        )
         hei.setFlags(hei.flags() | QgsProcessingParameterDefinition.FlagAdvanced)
         self.addParameter(hei)
         sex = QgsProcessingParameterEnum(
-            self.SEX, self.tr('Sex'), ['Male', 'Female'], optional=True, defaultValue=0)
+            self.SEX, self.tr('Sex'), ['Male', 'Female'], optional=True, defaultValue=0
+        )
         sex.setFlags(sex.flags() | QgsProcessingParameterDefinition.FlagAdvanced)
         self.addParameter(sex)
-        shei = QgsProcessingParameterNumber(self.SENSOR_HEIGHT, self.tr('Height of wind sensor (m agl)'),
-                QgsProcessingParameterNumber.Double,
-                QVariant(10), optional=True, minValue=0, maxValue=250) 
+        shei = QgsProcessingParameterNumber(
+            self.SENSOR_HEIGHT,
+            self.tr('Height of wind sensor (m agl)'),
+            QgsProcessingParameterNumber.Double,
+            QVariant(10),
+            optional=True,
+            minValue=0,
+            maxValue=250,
+        )
         shei.setFlags(shei.flags() | QgsProcessingParameterDefinition.FlagAdvanced)
         self.addParameter(shei)
 
-        #OUTPUT
-        self.addParameter(QgsProcessingParameterBoolean(self.OUTPUT_TMRT,
-            self.tr("Save Mean Radiant Temperature raster(s)"), defaultValue=True))
-        self.addParameter(QgsProcessingParameterBoolean(self.OUTPUT_KDOWN,
-            self.tr("Save Incoming shortwave radiation raster(s)"), defaultValue=False))
-        self.addParameter(QgsProcessingParameterBoolean(self.OUTPUT_KUP,
-            self.tr("Save Outgoing shortwave radiation raster(s)"), defaultValue=False))
-        self.addParameter(QgsProcessingParameterBoolean(self.OUTPUT_LDOWN,
-            self.tr("Save Incoming longwave radiation raster(s)"), defaultValue=False))
-        self.addParameter(QgsProcessingParameterBoolean(self.OUTPUT_LUP,
-            self.tr("Save Outgoing longwave radiation raster(s)"), defaultValue=False))
-        self.addParameter(QgsProcessingParameterBoolean(self.OUTPUT_SH,
-            self.tr("Save shadow raster(s)"), defaultValue=False))
-        self.addParameter(QgsProcessingParameterBoolean(self.OUTPUT_TREEPLANTER,
-            self.tr("Save necessary raster(s) for the TreePlanter and Spatial TC tools"), defaultValue=False))
-        self.addParameter(QgsProcessingParameterFolderDestination(self.OUTPUT_DIR,
-                                                     'Output folder'))
+        # OUTPUT
+        self.addParameter(
+            QgsProcessingParameterBoolean(
+                self.OUTPUT_TMRT,
+                self.tr('Save Mean Radiant Temperature raster(s)'),
+                defaultValue=True,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterBoolean(
+                self.OUTPUT_KDOWN,
+                self.tr('Save Incoming shortwave radiation raster(s)'),
+                defaultValue=False,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterBoolean(
+                self.OUTPUT_KUP,
+                self.tr('Save Outgoing shortwave radiation raster(s)'),
+                defaultValue=False,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterBoolean(
+                self.OUTPUT_LDOWN,
+                self.tr('Save Incoming longwave radiation raster(s)'),
+                defaultValue=False,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterBoolean(
+                self.OUTPUT_LUP,
+                self.tr('Save Outgoing longwave radiation raster(s)'),
+                defaultValue=False,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterBoolean(
+                self.OUTPUT_SH, self.tr('Save shadow raster(s)'), defaultValue=False
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterBoolean(
+                self.OUTPUT_TREEPLANTER,
+                self.tr(
+                    'Save necessary raster(s) for the TreePlanter and Spatial TC tools'
+                ),
+                defaultValue=False,
+            )
+        )
+        self.addParameter(
+            QgsProcessingParameterFolderDestination(self.OUTPUT_DIR, 'Output folder')
+        )
 
         self.plugin_dir = os.path.dirname(__file__)
         self.temp_dir = os.path.dirname(self.plugin_dir) + '/temp'
 
     def processAlgorithm(self, parameters, context, feedback):
         np.seterr(divide='ignore', invalid='ignore')
- 
+
         # InputParameters
         dsmlayer = self.parameterAsRasterLayer(parameters, self.INPUT_DSM, context)
-        transVeg = self.parameterAsDouble(parameters, self.TRANS_VEG, context) / 100.
+        transVeg = self.parameterAsDouble(parameters, self.TRANS_VEG, context) / 100.0
         firstdayleaf = self.parameterAsInt(parameters, self.LEAF_START, context)
         lastdayleaf = self.parameterAsInt(parameters, self.LEAF_END, context)
         conifer_bool = self.parameterAsBool(parameters, self.CONIFER_TREES, context)
@@ -369,7 +649,9 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
         saveBuild = self.parameterAsBool(parameters, self.SAVE_BUILD, context)
         demforbuild = 0
         folderPathPerez = self.parameterAsString(parameters, self.INPUT_ANISO, context)
-        folderWallScheme = self.parameterAsString(parameters, self.INPUT_WALLSCHEME, context)
+        folderWallScheme = self.parameterAsString(
+            parameters, self.INPUT_WALLSCHEME, context
+        )
         wallNetCDF = self.parameterAsBool(parameters, self.WALLTEMP_NETCDF, context)
         poisxy = None
         poiname = None
@@ -384,7 +666,7 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
         absK = self.parameterAsDouble(parameters, self.ABS_S, context)
         absL = self.parameterAsDouble(parameters, self.ABS_L, context)
         pos = self.parameterAsInt(parameters, self.POSTURE, context)
-        
+
         if self.parameterAsBool(parameters, self.CYL, context):
             cyl = 1
         else:
@@ -405,7 +687,7 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
         albedo_g = self.parameterAsDouble(parameters, self.ALBEDO_GROUND, context)
         ewall = self.parameterAsDouble(parameters, self.EMIS_WALLS, context)
         eground = self.parameterAsDouble(parameters, self.EMIS_GROUND, context)
-        elvis = 0 # option removed 20200907 in processing UMEP
+        elvis = 0  # option removed 20200907 in processing UMEP
         # thermal_effusivity = self.parameterAsDouble(parameters, self.EFFUS_WALL, context)
         wall_type = None
 
@@ -416,9 +698,11 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
         outputKdown = self.parameterAsBool(parameters, self.OUTPUT_KDOWN, context)
         outputLup = self.parameterAsBool(parameters, self.OUTPUT_LUP, context)
         outputLdown = self.parameterAsBool(parameters, self.OUTPUT_LDOWN, context)
-        outputTreeplanter = self.parameterAsBool(parameters, self.OUTPUT_TREEPLANTER, context)
+        outputTreeplanter = self.parameterAsBool(
+            parameters, self.OUTPUT_TREEPLANTER, context
+        )
         outputKdiff = False
-        #outputSstr = False
+        # outputSstr = False
 
         # If "Save necessary rasters for TreePlanter tool" is ticked, save the following raster for TreePlanter or Spatial TC
         if outputTreeplanter:
@@ -430,7 +714,7 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
             outputSh = True
             saveBuild = True
             outputKdiff = True
-            #outputSstr = True
+            # outputSstr = True
 
         if parameters['OUTPUT_DIR'] == 'TEMPORARY_OUTPUT':
             if not (os.path.isdir(outputDir)):
@@ -438,7 +722,7 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
 
         # Load parameters for SOLWEIG for surface temperatures, etc
         data_path = self.plugin_dir + '/parametersforsolweig.json'
-        with open(data_path, "r") as jsn:
+        with open(data_path, 'r') as jsn:
             solweig_parameters = json.load(jsn)
 
         # Add GUI Tmrt settings to SOLWEIG parameter file
@@ -449,7 +733,9 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
         else:
             solweig_parameters['Tmrt_params']['Value']['posture'] = 'Sitting'
 
-        solweig_parameters['Albedo']['Effective']['Value']['Cobble_stone_2014a'] = albedo_g
+        solweig_parameters['Albedo']['Effective']['Value']['Cobble_stone_2014a'] = (
+            albedo_g
+        )
         solweig_parameters['Albedo']['Effective']['Value']['Walls'] = albedo_b
         solweig_parameters['Emissivity']['Value']['Cobble_stone_2014a'] = eground
         solweig_parameters['Emissivity']['Value']['Walls'] = ewall
@@ -466,12 +752,16 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
 
         # response to issue #85
         nd = gdal_dsm.GetRasterBand(1).GetNoDataValue()
-        dsm[dsm == nd] = 0.
+        dsm[dsm == nd] = 0.0
         # dsmcopy = np.copy(dsm)
         if dsm.min() < 0:
             dsmraise = np.abs(dsm.min())
             dsm = dsm + dsmraise
-            feedback.setProgressText('Digital Surface Model (DSM) included negative values. DSM raised with ' + str(dsmraise) + 'm.')
+            feedback.setProgressText(
+                'Digital Surface Model (DSM) included negative values. DSM raised with '
+                + str(dsmraise)
+                + 'm.'
+            )
         else:
             dsmraise = 0
 
@@ -504,12 +794,12 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
 
         lonlat = transform.TransformPoint(minx, miny)
         gdalver = float(gdal.__version__[0])
-        if gdalver == 3.:
-            lon = lonlat[1] #changed to gdal 3
-            lat = lonlat[0] #changed to gdal 3
+        if gdalver == 3.0:
+            lon = lonlat[1]  # changed to gdal 3
+            lat = lonlat[0]  # changed to gdal 3
         else:
-            lon = lonlat[0] #changed to gdal 2
-            lat = lonlat[1] #changed to gdal 2
+            lon = lonlat[0]  # changed to gdal 2
+            lat = lonlat[1]  # changed to gdal 2
         scale = 1 / geotransform[1]
 
         pixel_resolution = geotransform[1]
@@ -540,7 +830,9 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
             vegsizey = vegdsm.shape[1]
 
             if not (vegsizex == sizex) & (vegsizey == sizey):
-                raise QgsProcessingException("Error in Vegetation Canopy DSM: All rasters must be of same extent and resolution")
+                raise QgsProcessingException(
+                    'Error in Vegetation Canopy DSM: All rasters must be of same extent and resolution'
+                )
 
             if vegdsm2 is not None:
                 gdal.AllRegister()
@@ -558,7 +850,9 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
             vegsizey = vegdsm2.shape[1]
 
             if not (vegsizex == sizex) & (vegsizey == sizey):  # &
-                raise QgsProcessingException("Error in Trunk Zone DSM: All rasters must be of same extent and resolution")
+                raise QgsProcessingException(
+                    'Error in Trunk Zone DSM: All rasters must be of same extent and resolution'
+                )
         else:
             vegdsm = np.zeros([rows, cols])
             vegdsm2 = np.zeros([rows, cols])
@@ -582,16 +876,24 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
             lcsizey = lcgrid.shape[1]
 
             if not (lcsizex == sizex) & (lcsizey == sizey):
-                raise QgsProcessingException("Error in land cover grid: All grids must be of same extent and resolution")
+                raise QgsProcessingException(
+                    'Error in land cover grid: All grids must be of same extent and resolution'
+                )
 
-            baddataConifer = (lcgrid == 3)
-            baddataDecid = (lcgrid == 4)
+            baddataConifer = lcgrid == 3
+            baddataDecid = lcgrid == 4
             if baddataConifer.any():
-                raise QgsProcessingException("Error in land cover grid: Land cover grid includes Confier land cover class. Ground cover information (underneath canopy) is required.")
+                raise QgsProcessingException(
+                    'Error in land cover grid: Land cover grid includes Confier land cover class. Ground cover information (underneath canopy) is required.'
+                )
             if baddataDecid.any():
-                raise QgsProcessingException("Error in land cover grid: Land cover grid includes Decidiuous land cover class. Ground cover information (underneath canopy) is required.")
+                raise QgsProcessingException(
+                    'Error in land cover grid: Land cover grid includes Decidiuous land cover class. Ground cover information (underneath canopy) is required.'
+                )
             if np.isnan(lcgrid).any():
-                raise QgsProcessingException("Error in land cover grid: Land cover grid includes NaN values. Use the QGIS Fill NoData cells tool to remove NaN values.")
+                raise QgsProcessingException(
+                    'Error in land cover grid: Land cover grid includes NaN values. Use the QGIS Fill NoData cells tool to remove NaN values.'
+                )
         else:
             filePath_lc = None
             landcover = 0
@@ -603,7 +905,7 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
             dem = self.parameterAsRasterLayer(parameters, self.INPUT_DEM, context)
 
             if dem is None:
-                raise QgsProcessingException("Error: No valid DEM selected")
+                raise QgsProcessingException('Error: No valid DEM selected')
 
             # load raster
             gdal.AllRegister()
@@ -616,63 +918,71 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
             demsizey = dem.shape[1]
 
             if not (demsizex == sizex) & (demsizey == sizey):
-                raise QgsProcessingException( "Error in DEM: All grids must be of same extent and resolution")
+                raise QgsProcessingException(
+                    'Error in DEM: All grids must be of same extent and resolution'
+                )
 
             # response to issue and #230
             nd = dataSet.GetRasterBand(1).GetNoDataValue()
-            dem[dem == nd] = 0.
+            dem[dem == nd] = 0.0
             if dem.min() < 0:
                 demraise = np.abs(dem.min())
                 dem = dem + demraise
-                feedback.setProgressText('Digital Evevation Model (DEM) included negative values. DEM raised with ' + str(demraise) + 'm.')
+                feedback.setProgressText(
+                    'Digital Evevation Model (DEM) included negative values. DEM raised with '
+                    + str(demraise)
+                    + 'm.'
+                )
             else:
                 demraise = 0
 
             alt = np.median(dem)
             if alt > 0:
-                alt = 3.
+                alt = 3.0
 
             if (dsmraise != demraise) and (dsmraise - demraise > 0.5):
-                feedback.setProgressText('WARNiNG! DEM and DSM was raised unequally (difference > 0.5 m). Check your input data!')
+                feedback.setProgressText(
+                    'WARNiNG! DEM and DSM was raised unequally (difference > 0.5 m). Check your input data!'
+                )
 
-        #SVFs
+        # SVFs
         zip = zipfile.ZipFile(inputSVF, 'r')
         zip.extractall(self.temp_dir)
         zip.close()
 
         try:
-            dataSet = gdal.Open(self.temp_dir + "/svf.tif")
+            dataSet = gdal.Open(self.temp_dir + '/svf.tif')
             svf = dataSet.ReadAsArray().astype(float)
-            dataSet = gdal.Open(self.temp_dir + "/svfN.tif")
+            dataSet = gdal.Open(self.temp_dir + '/svfN.tif')
             svfN = dataSet.ReadAsArray().astype(float)
-            dataSet = gdal.Open(self.temp_dir + "/svfS.tif")
+            dataSet = gdal.Open(self.temp_dir + '/svfS.tif')
             svfS = dataSet.ReadAsArray().astype(float)
-            dataSet = gdal.Open(self.temp_dir + "/svfE.tif")
+            dataSet = gdal.Open(self.temp_dir + '/svfE.tif')
             svfE = dataSet.ReadAsArray().astype(float)
-            dataSet = gdal.Open(self.temp_dir + "/svfW.tif")
+            dataSet = gdal.Open(self.temp_dir + '/svfW.tif')
             svfW = dataSet.ReadAsArray().astype(float)
 
             if usevegdem == 1:
-                dataSet = gdal.Open(self.temp_dir + "/svfveg.tif")
+                dataSet = gdal.Open(self.temp_dir + '/svfveg.tif')
                 svfveg = dataSet.ReadAsArray().astype(float)
-                dataSet = gdal.Open(self.temp_dir + "/svfNveg.tif")
+                dataSet = gdal.Open(self.temp_dir + '/svfNveg.tif')
                 svfNveg = dataSet.ReadAsArray().astype(float)
-                dataSet = gdal.Open(self.temp_dir + "/svfSveg.tif")
+                dataSet = gdal.Open(self.temp_dir + '/svfSveg.tif')
                 svfSveg = dataSet.ReadAsArray().astype(float)
-                dataSet = gdal.Open(self.temp_dir + "/svfEveg.tif")
+                dataSet = gdal.Open(self.temp_dir + '/svfEveg.tif')
                 svfEveg = dataSet.ReadAsArray().astype(float)
-                dataSet = gdal.Open(self.temp_dir + "/svfWveg.tif")
+                dataSet = gdal.Open(self.temp_dir + '/svfWveg.tif')
                 svfWveg = dataSet.ReadAsArray().astype(float)
 
-                dataSet = gdal.Open(self.temp_dir + "/svfaveg.tif")
+                dataSet = gdal.Open(self.temp_dir + '/svfaveg.tif')
                 svfaveg = dataSet.ReadAsArray().astype(float)
-                dataSet = gdal.Open(self.temp_dir + "/svfNaveg.tif")
+                dataSet = gdal.Open(self.temp_dir + '/svfNaveg.tif')
                 svfNaveg = dataSet.ReadAsArray().astype(float)
-                dataSet = gdal.Open(self.temp_dir + "/svfSaveg.tif")
+                dataSet = gdal.Open(self.temp_dir + '/svfSaveg.tif')
                 svfSaveg = dataSet.ReadAsArray().astype(float)
-                dataSet = gdal.Open(self.temp_dir + "/svfEaveg.tif")
+                dataSet = gdal.Open(self.temp_dir + '/svfEaveg.tif')
                 svfEaveg = dataSet.ReadAsArray().astype(float)
-                dataSet = gdal.Open(self.temp_dir + "/svfWaveg.tif")
+                dataSet = gdal.Open(self.temp_dir + '/svfWaveg.tif')
                 svfWaveg = dataSet.ReadAsArray().astype(float)
             else:
                 svfveg = np.ones((rows, cols))
@@ -686,24 +996,30 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
                 svfEaveg = np.ones((rows, cols))
                 svfWaveg = np.ones((rows, cols))
         except:
-            raise QgsProcessingException("SVF import error: The zipfile including the SVFs seems corrupt. Retry calcualting the SVFs in the Pre-processor or choose another file.")
+            raise QgsProcessingException(
+                'SVF import error: The zipfile including the SVFs seems corrupt. Retry calcualting the SVFs in the Pre-processor or choose another file.'
+            )
 
         svfsizex = svf.shape[0]
         svfsizey = svf.shape[1]
 
         if not (svfsizex == sizex) & (svfsizey == sizey):  # &
-            raise QgsProcessingException("Error in svf rasters: All grids must be of same extent and resolution")
+            raise QgsProcessingException(
+                'Error in svf rasters: All grids must be of same extent and resolution'
+            )
 
-        tmp = svf + svfveg - 1.
-        tmp[tmp < 0.] = 0.
+        tmp = svf + svfveg - 1.0
+        tmp[tmp < 0.0] = 0.0
         # %matlab crazyness around 0
-        svfalfa = np.arcsin(np.exp((np.log((1. - tmp)) / 2.)))
+        svfalfa = np.arcsin(np.exp((np.log((1.0 - tmp)) / 2.0)))
 
         feedback.setProgressText('Sky View Factor rasters loaded')
 
         # wall height layer
         if whlayer is None:
-            raise QgsProcessingException("Error: No valid wall height raster layer is selected")
+            raise QgsProcessingException(
+                'Error: No valid wall height raster layer is selected'
+            )
         provider = whlayer.dataProvider()
         filepath_wh = str(provider.dataSourceUri())
         self.gdal_wh = gdal.Open(filepath_wh)
@@ -711,11 +1027,15 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
         vhsizex = wallheight.shape[0]
         vhsizey = wallheight.shape[1]
         if not (vhsizex == sizex) & (vhsizey == sizey):
-            raise QgsProcessingException("Error in Wall height raster: All rasters must be of same extent and resolution")
+            raise QgsProcessingException(
+                'Error in Wall height raster: All rasters must be of same extent and resolution'
+            )
 
         # wall aspectlayer
         if walayer is None:
-            raise QgsProcessingException("Error: No valid wall aspect raster layer is selected")
+            raise QgsProcessingException(
+                'Error: No valid wall aspect raster layer is selected'
+            )
         provider = walayer.dataProvider()
         filepath_wa = str(provider.dataSourceUri())
         self.gdal_wa = gdal.Open(filepath_wa)
@@ -723,7 +1043,9 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
         vasizex = wallaspect.shape[0]
         vasizey = wallaspect.shape[1]
         if not (vasizex == sizex) & (vasizey == sizey):
-            raise QgsProcessingException("Error in Wall aspect raster: All rasters must be of same extent and resolution")
+            raise QgsProcessingException(
+                'Error in Wall aspect raster: All rasters must be of same extent and resolution'
+            )
 
         # Metdata
         headernum = 1
@@ -731,28 +1053,38 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
         Twater = []
 
         try:
-            self.metdata = np.loadtxt(inputMet,skiprows=headernum, delimiter=delim)
+            self.metdata = np.loadtxt(inputMet, skiprows=headernum, delimiter=delim)
             metfileexist = 1
         except:
-            raise QgsProcessingException("Error: Make sure format of meteorological file is correct. You can"
-                                                        "prepare your data by using 'Prepare Existing Data' in "
-                                                        "the Pre-processor")
+            raise QgsProcessingException(
+                'Error: Make sure format of meteorological file is correct. You can'
+                "prepare your data by using 'Prepare Existing Data' in "
+                'the Pre-processor'
+            )
 
-        testwhere = np.where((self.metdata[:, 14] < 0.0) | (self.metdata[:, 14] > 1300.0))
+        testwhere = np.where(
+            (self.metdata[:, 14] < 0.0) | (self.metdata[:, 14] > 1300.0)
+        )
         if testwhere[0].__len__() > 0:
-             raise QgsProcessingException("Error: Kdown - beyond what is expected at line: " + str(testwhere[0] + 1))
+            raise QgsProcessingException(
+                'Error: Kdown - beyond what is expected at line: '
+                + str(testwhere[0] + 1)
+            )
 
         if self.metdata.shape[1] == 24:
-            feedback.setProgressText("Meteorological data successfully loaded")
+            feedback.setProgressText('Meteorological data successfully loaded')
         else:
-            raise QgsProcessingException("Error: Wrong number of columns in meteorological data. You can "
-                                                        "prepare your data by using 'Prepare Existing Data' in "
-                                                        "the Pre-processor")
+            raise QgsProcessingException(
+                'Error: Wrong number of columns in meteorological data. You can '
+                "prepare your data by using 'Prepare Existing Data' in "
+                'the Pre-processor'
+            )
 
-        feedback.setProgressText("Calculating sun positions for each time step")
+        feedback.setProgressText('Calculating sun positions for each time step')
         location = {'longitude': lon, 'latitude': lat, 'altitude': alt}
-        YYYY, altitude, azimuth, zen, jday, leafon, dectime, altmax = \
-            Solweig_2015a_metdata_noload(self.metdata,location, utc)
+        YYYY, altitude, azimuth, zen, jday, leafon, dectime, altmax = (
+            Solweig_2015a_metdata_noload(self.metdata, location, utc)
+        )
 
         # Creating vectors from meteorological input
         DOY = self.metdata[:, 1]
@@ -765,31 +1097,37 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
         radI = self.metdata[:, 22]
         P = self.metdata[:, 12]
         Ws = self.metdata[:, 9]
-        
+
         # Check if diffuse and direct radiation exist
         if onlyglobal == 0:
             if np.min(radD) == -999:
-                raise QgsProcessingException("Diffuse radiation include NoData values",
-                                        'Tick in the box "Estimate diffuse and direct shortwave..." or aqcuire '
-                                        'observed values from external data sources.')
+                raise QgsProcessingException(
+                    'Diffuse radiation include NoData values',
+                    'Tick in the box "Estimate diffuse and direct shortwave..." or aqcuire '
+                    'observed values from external data sources.',
+                )
             if np.min(radI) == -999:
-                raise QgsProcessingException("Direct radiation include NoData values",
-                                        'Tick in the box "Estimate diffuse and direct shortwave..." or aqcuire '
-                                        'observed values from external data sources.')
+                raise QgsProcessingException(
+                    'Direct radiation include NoData values',
+                    'Tick in the box "Estimate diffuse and direct shortwave..." or aqcuire '
+                    'observed values from external data sources.',
+                )
 
         # POIs check
-        if poilyr is not None: # usePOI:
-            #header = 'yyyy id   it imin dectime altitude azimuth kdir kdiff kglobal kdown   kup    keast ksouth ' \
+        if poilyr is not None:  # usePOI:
+            # header = 'yyyy id   it imin dectime altitude azimuth kdir kdiff kglobal kdown   kup    keast ksouth ' \
             #            'kwest knorth ldown   lup    least lsouth lwest  lnorth   Ta      Tg     RH    Esky   Tmrt    ' \
             #            'I0     CI   Shadow  SVF_b  SVF_bv KsideI PET UTCI'
 
-            header = 'yyyy id   it imin dectime altitude azimuth kdir kdiff kglobal kdown   kup    keast ksouth ' \
-                        'kwest knorth ldown   lup    least lsouth lwest  lnorth   Ta      Tg     RH    Esky   Tmrt    ' \
-                        'I0     CI   Shadow  SVF_b  SVF_bv KsideI PET UTCI  CI_Tg   CI_TgG  KsideD  Lside   diffDown    Kside'                            
+            header = (
+                'yyyy id   it imin dectime altitude azimuth kdir kdiff kglobal kdown   kup    keast ksouth '
+                'kwest knorth ldown   lup    least lsouth lwest  lnorth   Ta      Tg     RH    Esky   Tmrt    '
+                'I0     CI   Shadow  SVF_b  SVF_bv KsideI PET UTCI  CI_Tg   CI_TgG  KsideD  Lside   diffDown    Kside'
+            )
 
-            # poilyr = self.parameterAsVectorLayer(parameters, self.POI_FILE, context) 
+            # poilyr = self.parameterAsVectorLayer(parameters, self.POI_FILE, context)
             # if poilyr is None:
-                # raise QgsProcessingException("No valid point layer is selected")
+            # raise QgsProcessingException("No valid point layer is selected")
 
             poi_field = self.parameterAsFields(parameters, self.POI_FIELD, context)
             # if poi_field[0] is None:
@@ -810,29 +1148,33 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
                 poisxy[ind, 0] = ind
                 poisxy[ind, 1] = np.round((x - minx) * scale)
                 if miny >= 0:
-                    poisxy[ind, 2] = np.round((miny + rows * (1. / scale) - y) * scale)
+                    poisxy[ind, 2] = np.round((miny + rows * (1.0 / scale) - y) * scale)
                 else:
-                    poisxy[ind, 2] = np.round((miny + rows * (1. / scale) - y) * scale)
+                    poisxy[ind, 2] = np.round((miny + rows * (1.0 / scale) - y) * scale)
 
                 ind += 1
 
             for k in range(0, poisxy.shape[0]):
                 poi_save = []  # np.zeros((1, 33))
                 data_out = outputDir + '/POI_' + str(poiname[k]) + '.txt'
-                np.savetxt(data_out, poi_save,  delimiter=' ', header=header, comments='')
-            
+                np.savetxt(
+                    data_out, poi_save, delimiter=' ', header=header, comments=''
+                )
+
             # Num format for POI output
             numformat = '%d %d %d %d %.5f ' + '%.2f ' * 36
 
             # Other PET variables
             mbody = self.parameterAsDouble(parameters, self.WEIGHT, context)
-            ht = self.parameterAsDouble(parameters, self.HEIGHT, context) / 100.
+            ht = self.parameterAsDouble(parameters, self.HEIGHT, context) / 100.0
             clo = self.parameterAsDouble(parameters, self.CLO, context)
             age = self.parameterAsDouble(parameters, self.AGE, context)
             activity = self.parameterAsDouble(parameters, self.WEIGHT, context)
             sex = self.parameterAsInt(parameters, self.SEX, context) + 1
-            sensorheight = self.parameterAsDouble(parameters, self.SENSOR_HEIGHT, context)
-            
+            sensorheight = self.parameterAsDouble(
+                parameters, self.SENSOR_HEIGHT, context
+            )
+
             solweig_parameters['PET_settings']['Value']['Age'] = age
             solweig_parameters['PET_settings']['Value']['Weight'] = mbody
             solweig_parameters['PET_settings']['Value']['Height'] = ht
@@ -843,7 +1185,9 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
             else:
                 solweig_parameters['PET_settings']['Value']['Sex'] = 'Female'
 
-            feedback.setProgressText("Point of interest (POI) vector data successfully loaded")
+            feedback.setProgressText(
+                'Point of interest (POI) vector data successfully loaded'
+            )
 
         # %Parameterisarion for Lup
         if not height:
@@ -851,9 +1195,9 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
 
         # %Radiative surface influence, Rule of thumb by Schmid et al. (1990).
         first = np.round(height)
-        if first == 0.:
-            first = 1.
-        second = np.round((height * 20.))
+        if first == 0.0:
+            first = 1.0
+        second = np.round((height * 20.0))
 
         if usevegdem == 1:
             # Conifer or deciduous
@@ -862,9 +1206,9 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
             else:
                 leafon = np.zeros((1, DOY.shape[0]))
                 if firstdayleaf > lastdayleaf:
-                    leaf_bool = ((DOY > firstdayleaf) | (DOY < lastdayleaf))
+                    leaf_bool = (DOY > firstdayleaf) | (DOY < lastdayleaf)
                 else:
-                    leaf_bool = ((DOY > firstdayleaf) & (DOY < lastdayleaf))
+                    leaf_bool = (DOY > firstdayleaf) & (DOY < lastdayleaf)
                 leafon[0, leaf_bool] = 1
 
             # % Vegetation transmittivity of shortwave radiation
@@ -884,9 +1228,11 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
             # % Bush separation
             bush = np.logical_not((vegdsm2 * vegdsm)) * vegdsm
 
-            svfbuveg = (svf - (1. - svfveg) * (1. - transVeg))  # % major bug fixed 20141203
+            svfbuveg = svf - (1.0 - svfveg) * (
+                1.0 - transVeg
+            )  # % major bug fixed 20141203
         else:
-            psi = leafon * 0. + 1.
+            psi = leafon * 0.0 + 1.0
             svfbuveg = svf
             bush = np.zeros([rows, cols])
             amaxvalue = 0
@@ -898,7 +1244,7 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
         Tgmap1S = np.zeros((rows, cols))
         Tgmap1W = np.zeros((rows, cols))
         Tgmap1N = np.zeros((rows, cols))
-        
+
         # building grid and land cover preparation
         # sitein = self.plugin_dir + "/landcoverclasses_2016a.txt"
         # f = open(sitein)
@@ -922,14 +1268,14 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
             buildings[buildings == 2] = 0
         else:
             buildings = dsm - dem
-            buildings[buildings < 2.] = 1.
-            buildings[buildings >= 2.] = 0.
+            buildings[buildings < 2.0] = 1.0
+            buildings[buildings >= 2.0] = 0.0
 
         if saveBuild:
             saveraster(gdal_dsm, outputDir + '/buildings.tif', buildings)
 
         # Import shadow matrices (Anisotropic sky)
-        if folderPathPerez:  #UseAniso
+        if folderPathPerez:  # UseAniso
             anisotropic_sky = 1
             data = np.load(folderPathPerez)
             shmat = data['shadowmat']
@@ -938,21 +1284,23 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
             if usevegdem == 1:
                 diffsh = np.zeros((rows, cols, shmat.shape[2]))
                 for i in range(0, shmat.shape[2]):
-                    diffsh[:, :, i] = shmat[:, :, i] - (1 - vegshmat[:, :, i]) * (1 - transVeg) # changes in psi not implemented yet
+                    diffsh[:, :, i] = shmat[:, :, i] - (1 - vegshmat[:, :, i]) * (
+                        1 - transVeg
+                    )  # changes in psi not implemented yet
             else:
                 diffsh = shmat
-                #vegshmat += 1
-                #vbshvegshmat += 1
+                # vegshmat += 1
+                # vbshvegshmat += 1
 
             # Estimate number of patches based on shadow matrices
             if shmat.shape[2] == 145:
-                patch_option = 1 # patch_option = 1 # 145 patches
+                patch_option = 1  # patch_option = 1 # 145 patches
             elif shmat.shape[2] == 153:
-                patch_option = 2 # patch_option = 2 # 153 patches
+                patch_option = 2  # patch_option = 2 # 153 patches
             elif shmat.shape[2] == 306:
-                patch_option = 3 # patch_option = 3 # 306 patches
+                patch_option = 3  # patch_option = 3 # 306 patches
             elif shmat.shape[2] == 612:
-                patch_option = 4 # patch_option = 4 # 612 patches
+                patch_option = 4  # patch_option = 4 # 612 patches
 
             # asvf to calculate sunlit and shaded patches
             asvf = np.arccos(np.sqrt(svf))
@@ -960,11 +1308,15 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
             # Empty array for steradians
             steradians = np.zeros((shmat.shape[2]))
 
-            anisotropic_feedback = "Sky divided into " + str(int(shmat.shape[2])) + " patches\n \
-                                    Anisotropic sky for diffuse shortwave radiation (Perez et al., 1993) and longwave radiation (Martin & Berdahl, 1984)"
+            anisotropic_feedback = (
+                'Sky divided into '
+                + str(int(shmat.shape[2]))
+                + ' patches\n \
+                                    Anisotropic sky for diffuse shortwave radiation (Perez et al., 1993) and longwave radiation (Martin & Berdahl, 1984)'
+            )
             feedback.setProgressText(anisotropic_feedback)
         else:
-            feedback.setProgressText("Isotropic sky")
+            feedback.setProgressText('Isotropic sky')
             anisotropic_sky = 0
             diffsh = None
             shmat = None
@@ -975,29 +1327,53 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
             steradians = 0
 
         # % Ts parameterisation maps
-        if landcover == 1.:
+        if landcover == 1.0:
             if folderWallScheme:
                 unique_landcover = np.unique(lcgrid)
                 unique_landcover = unique_landcover[unique_landcover < 100]
                 if np.max(unique_landcover) > 7 or np.min(unique_landcover) < 1:
-                    raise QgsProcessingException("The land cover grid includes integer values higher (or lower) than UMEP-formatted " 
-                        "land cover grid (should be integer between 1 and 7). If other LC-classes should be included they also need to be included in landcoverclasses_2016a.txt")
+                    raise QgsProcessingException(
+                        'The land cover grid includes integer values higher (or lower) than UMEP-formatted '
+                        'land cover grid (should be integer between 1 and 7). If other LC-classes should be included they also need to be included in landcoverclasses_2016a.txt'
+                    )
             else:
-                if np.max(lcgrid) > 7 or np.min(lcgrid) < 1:
-                    raise QgsProcessingException("The land cover grid includes integer values higher (or lower) than UMEP-formatted " 
-                    "land cover grid (should be integer between 1 and 7). If other LC-classes should be included they also need to be included in landcoverclasses_2016a.txt")
+                pass
+                # We chose to allow other land cover classes because we want to be able to use other land cover classes
+                # if np.max(lcgrid) > 7 or np.min(lcgrid) < 1:
+                #    raise QgsProcessingException("The land cover grid includes integer values higher (or lower) than UMEP-formatted "
+                #    "land cover grid (should be integer between 1 and 7). If other LC-classes should be included they also need to be included in landcoverclasses_2016a.txt")
             if np.where(lcgrid) == 3 or np.where(lcgrid) == 4:
-                raise QgsProcessingException("The land cover grid includes values (decidouos and/or conifer) not appropriate for SOLWEIG-formatted land cover grid (should not include 3 or 4).")
-            
+                raise QgsProcessingException(
+                    'The land cover grid includes values (decidouos and/or conifer) not appropriate for SOLWEIG-formatted land cover grid (should not include 3 or 4).'
+                )
+
             # Get land cover properties for Tg wave (land cover scheme based on Bogren et al. 2000, explained in Lindberg et al., 2008 and Lindberg, Onomura & Grimmond, 2016)
-            [TgK, Tstart, alb_grid, emis_grid, TgK_wall, Tstart_wall, TmaxLST, TmaxLST_wall] = Tgmaps_v1(lcgrid.copy(), solweig_parameters)
-            
+            [
+                TgK,
+                Tstart,
+                alb_grid,
+                emis_grid,
+                TgK_wall,
+                Tstart_wall,
+                TmaxLST,
+                TmaxLST_wall,
+            ] = Tgmaps_v1(lcgrid.copy(), solweig_parameters)
+
         else:
             TgK = Knight + solweig_parameters['Ts_deg']['Value']['Cobble_stone_2014a']
-            Tstart = Knight - solweig_parameters['Tstart']['Value']['Cobble_stone_2014a']
+            Tstart = (
+                Knight - solweig_parameters['Tstart']['Value']['Cobble_stone_2014a']
+            )
             TmaxLST = solweig_parameters['TmaxLST']['Value']['Cobble_stone_2014a']
-            alb_grid = Knight + solweig_parameters['Albedo']['Effective']['Value']['Cobble_stone_2014a']
-            emis_grid = Knight + solweig_parameters['Emissivity']['Value']['Cobble_stone_2014a']
+            alb_grid = (
+                Knight
+                + solweig_parameters['Albedo']['Effective']['Value'][
+                    'Cobble_stone_2014a'
+                ]
+            )
+            emis_grid = (
+                Knight + solweig_parameters['Emissivity']['Value']['Cobble_stone_2014a']
+            )
             TgK_wall = solweig_parameters['Ts_deg']['Value']['Walls']
             Tstart_wall = solweig_parameters['Tstart']['Value']['Walls']
             TmaxLST_wall = solweig_parameters['TmaxLST']['Value']['Walls']
@@ -1009,41 +1385,95 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
             voxelMaps = wallData['voxelId']
             voxelTable = wallData['voxelTable']
             # Get wall type set in GUI
-            wall_type = str(100 + int(self.parameterAsString(parameters, self.WALL_TYPE, context)))
+            wall_type = str(
+                100 + int(self.parameterAsString(parameters, self.WALL_TYPE, context))
+            )
 
             # Calculate wall height for wall scheme, i.e. include corners (thicker walls)
-            walls_scheme = wa.findwalls_sp(dsm, 2, np.array([[1, 1, 1], [1, 0, 1], [1, 1, 1]]))
+            walls_scheme = wa.findwalls_sp(
+                dsm, 2, np.array([[1, 1, 1], [1, 0, 1], [1, 1, 1]])
+            )
             # Calculate wall aspect for wall scheme, i.e. include corners (thicker walls)
-            dirwalls_scheme = wa.filter1Goodwin_as_aspect_v3(walls_scheme.copy(), scale, dsm, feedback, 100./180.)
-            
+            dirwalls_scheme = wa.filter1Goodwin_as_aspect_v3(
+                walls_scheme.copy(), scale, dsm, feedback, 100.0 / 180.0
+            )
+
             # Used in wall temperature parameterization scheme
-            first_timestep = (pd.to_datetime(YYYY[0][0], format='%Y') + pd.to_timedelta(DOY[0] - 1, unit='d') + 
-                pd.to_timedelta(hours[0], unit='h') + pd.to_timedelta(minu[0], unit='m'))
-            second_timestep = (pd.to_datetime(YYYY[0][1], format='%Y') + pd.to_timedelta(DOY[1] - 1, unit='d') + 
-                pd.to_timedelta(hours[1], unit='h') + pd.to_timedelta(minu[1], unit='m'))
-            
+            first_timestep = (
+                pd.to_datetime(YYYY[0][0], format='%Y')
+                + pd.to_timedelta(DOY[0] - 1, unit='d')
+                + pd.to_timedelta(hours[0], unit='h')
+                + pd.to_timedelta(minu[0], unit='m')
+            )
+            second_timestep = (
+                pd.to_datetime(YYYY[0][1], format='%Y')
+                + pd.to_timedelta(DOY[1] - 1, unit='d')
+                + pd.to_timedelta(hours[1], unit='h')
+                + pd.to_timedelta(minu[1], unit='m')
+            )
+
             timeStep = (second_timestep - first_timestep).seconds
 
             # Load voxelTable as Pandas DataFrame
-            voxelTable, dirwalls_scheme = load_walls(voxelTable, solweig_parameters, wall_type, dirwalls_scheme, Ta[0], timeStep, albedo_b, ewall, alb_grid, landcover, lcgrid, dsm)
+            voxelTable, dirwalls_scheme = load_walls(
+                voxelTable,
+                solweig_parameters,
+                wall_type,
+                dirwalls_scheme,
+                Ta[0],
+                timeStep,
+                albedo_b,
+                ewall,
+                alb_grid,
+                landcover,
+                lcgrid,
+                dsm,
+            )
             # Unique wall types
             thermal_effusivity = voxelTable['thermalEffusivity'].unique()
 
             # Empty wall temperature matrix for parameterization scheme
-            wallScheme_feedback = "Running with wall parameterization scheme. Walls divided into " + str(int(voxelTable.shape[0])) + " unique voxels."
+            wallScheme_feedback = (
+                'Running with wall parameterization scheme. Walls divided into '
+                + str(int(voxelTable.shape[0]))
+                + ' unique voxels.'
+            )
             feedback.setProgressText(wallScheme_feedback)
 
             # Use wall of interest
             if woilyr is not None:
-                (dsm_minx, dsm_x_size, dsm_x_rotation, dsm_miny, dsm_y_rotation, dsm_y_size) = gdal_dsm.GetGeoTransform()
+                (
+                    dsm_minx,
+                    dsm_x_size,
+                    dsm_x_rotation,
+                    dsm_miny,
+                    dsm_y_rotation,
+                    dsm_y_size,
+                ) = gdal_dsm.GetGeoTransform()
 
                 woi_field = self.parameterAsStrings(parameters, self.WOI_FIELD, context)
-                woisxy, woiname = wallOfInterest(woilyr, woi_field, minx, miny, scale, rows, outputDir, dsm_minx, dsm_x_size, dsm_miny, dsm_y_size)
+                woisxy, woiname = wallOfInterest(
+                    woilyr,
+                    woi_field,
+                    minx,
+                    miny,
+                    scale,
+                    rows,
+                    outputDir,
+                    dsm_minx,
+                    dsm_x_size,
+                    dsm_miny,
+                    dsm_y_size,
+                )
 
             # Create pandas datetime object to be used when createing an xarray DataSet where wall temperatures/radiation is stored and eventually saved as a NetCDf
             if wallNetCDF:
-                met_for_xarray = (pd.to_datetime(YYYY[0][:], format='%Y') + pd.to_timedelta(DOY - 1, unit='d') + 
-                                pd.to_timedelta(hours, unit='h') + pd.to_timedelta(minu, unit='m'))
+                met_for_xarray = (
+                    pd.to_datetime(YYYY[0][:], format='%Y')
+                    + pd.to_timedelta(DOY - 1, unit='d')
+                    + pd.to_timedelta(hours, unit='h')
+                    + pd.to_timedelta(minu, unit='m')
+                )
 
         else:
             wallScheme = 0
@@ -1051,42 +1481,77 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
             voxelTable = 0
             timeStep = 0
             thermal_effusivity = 0
-            walls_scheme = np.ones((rows, cols)) * 10.
-            dirwalls_scheme = np.ones((rows, cols)) * 10.
+            walls_scheme = np.ones((rows, cols)) * 10.0
+            dirwalls_scheme = np.ones((rows, cols)) * 10.0
 
         # Initialisation of time related variables
         if Ta.__len__() == 1:
             timestepdec = 0
         else:
             timestepdec = dectime[1] - dectime[0]
-        timeadd = 0.
-        timeaddE = 0.
-        timeaddS = 0.
-        timeaddW = 0.
-        timeaddN = 0.
-        firstdaytime = 1.
+        timeadd = 0.0
+        timeaddE = 0.0
+        timeaddS = 0.0
+        timeaddW = 0.0
+        timeaddN = 0.0
+        firstdaytime = 1.0
 
-        WriteMetadataSOLWEIG.writeRunInfo(outputDir, filepath_dsm, gdal_dsm, usevegdem,
-                                              filePath_cdsm, trunkfile, filePath_tdsm, lat, lon, utc, landcover,
-                                              filePath_lc, metfileexist, inputMet, self.metdata, self.plugin_dir,
-                                              absK, absL, albedo_b, albedo_g, ewall, eground, onlyglobal, trunkratio,
-                                              transVeg, rows, cols, pos, elvis, cyl, demforbuild, anisotropic_sky, wallScheme, thermal_effusivity)
+        WriteMetadataSOLWEIG.writeRunInfo(
+            outputDir,
+            filepath_dsm,
+            gdal_dsm,
+            usevegdem,
+            filePath_cdsm,
+            trunkfile,
+            filePath_tdsm,
+            lat,
+            lon,
+            utc,
+            landcover,
+            filePath_lc,
+            metfileexist,
+            inputMet,
+            self.metdata,
+            self.plugin_dir,
+            absK,
+            absL,
+            albedo_b,
+            albedo_g,
+            ewall,
+            eground,
+            onlyglobal,
+            trunkratio,
+            transVeg,
+            rows,
+            cols,
+            pos,
+            elvis,
+            cyl,
+            demforbuild,
+            anisotropic_sky,
+            wallScheme,
+            thermal_effusivity,
+        )
 
-        feedback.setProgressText("Writing settings for this model run to specified output folder (Filename: RunInfoSOLWEIG_YYYY_DOY_HHMM.txt)")
+        feedback.setProgressText(
+            'Writing settings for this model run to specified output folder (Filename: RunInfoSOLWEIG_YYYY_DOY_HHMM.txt)'
+        )
 
         # Save svf
         if anisotropic_sky:
-            if not poisxy is None:
+            if poisxy is not None:
                 patch_characteristics = np.zeros((shmat.shape[2], poisxy.shape[0]))
                 for idx in range(poisxy.shape[0]):
                     for idy in range(shmat.shape[2]):
                         # Calculations for patches on sky, shmat = 1 = sky is visible
-                        temp_sky = ((shmat[:,:,idy] == 1) & (vegshmat[:,:,idy] == 1))
+                        temp_sky = (shmat[:, :, idy] == 1) & (vegshmat[:, :, idy] == 1)
                         # Calculations for patches that are vegetation, vegshmat = 0 = shade from vegetation
-                        temp_vegsh = ((vegshmat[:,:,idy] == 0) | (vbshvegshmat[:,:,idy] == 0))
+                        temp_vegsh = (vegshmat[:, :, idy] == 0) | (
+                            vbshvegshmat[:, :, idy] == 0
+                        )
                         # Calculations for patches that are buildings, shmat = 0 = shade from buildings
-                        temp_vbsh = (1 - shmat[:,:,idy]) * vbshvegshmat[:,:,idy]
-                        temp_sh = (temp_vbsh == 1)
+                        temp_vbsh = (1 - shmat[:, :, idy]) * vbshvegshmat[:, :, idy]
+                        temp_sh = temp_vbsh == 1
                         if wallScheme:
                             temp_sh_w = temp_sh * voxelMaps[:, :, idy]
                             temp_sh_roof = temp_sh * (voxelMaps[:, :, idy] == 0)
@@ -1095,32 +1560,34 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
                             temp_sh_roof = 0
                         # Sky patch
                         if temp_sky[int(poisxy[idx, 2]), int(poisxy[idx, 1])]:
-                            patch_characteristics[idy,idx] = 1.8
+                            patch_characteristics[idy, idx] = 1.8
                         # Vegetation patch
-                        elif (temp_vegsh[int(poisxy[idx, 2]), int(poisxy[idx, 1])]):
-                            patch_characteristics[idy,idx] = 2.5
+                        elif temp_vegsh[int(poisxy[idx, 2]), int(poisxy[idx, 1])]:
+                            patch_characteristics[idy, idx] = 2.5
                         # Building patch
-                        elif (temp_sh[int(poisxy[idx, 2]), int(poisxy[idx, 1])]):
+                        elif temp_sh[int(poisxy[idx, 2]), int(poisxy[idx, 1])]:
                             if wallScheme:
-                                if (temp_sh_w[int(poisxy[idx, 2]), int(poisxy[idx, 1])]):
+                                if temp_sh_w[int(poisxy[idx, 2]), int(poisxy[idx, 1])]:
                                     patch_characteristics[idy, idx] = 4.5
-                                elif (temp_sh_roof[int(poisxy[idx, 2]), int(poisxy[idx, 1])]):
+                                elif temp_sh_roof[
+                                    int(poisxy[idx, 2]), int(poisxy[idx, 1])
+                                ]:
                                     patch_characteristics[idy, idx] = 6.0
                             else:
-                                patch_characteristics[idy,idx] = 4.5
+                                patch_characteristics[idy, idx] = 4.5
                         # Roof patch
-                        #elif
+                        # elif
 
         #  If metfile starts at night
-        CI = 1.
+        CI = 1.0
 
         # Save solweig_parameters in output folder
         with open(outputDir + '/solweig_parameters.json', 'w') as f:
             json.dump(solweig_parameters, f, indent=2)
 
         # Main function
-        feedback.setProgressText("Executing main model")
-    
+        feedback.setProgressText('Executing main model')
+
         tmrtplot = np.zeros((rows, cols))
         TgOut1 = np.zeros((rows, cols))
 
@@ -1137,13 +1604,15 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
         rotate_deg = 0
 
         for i in np.arange(0, Ta.__len__()):
-            feedback.setProgress(int(i * (100. / Ta.__len__()))) # move progressbar forward
+            feedback.setProgress(
+                int(i * (100.0 / Ta.__len__()))
+            )  # move progressbar forward
             if feedback.isCanceled():
-                feedback.setProgressText("Calculation cancelled")
+                feedback.setProgressText('Calculation cancelled')
                 break
             # Daily water body temperature
             if landcover == 1:
-                if ((dectime[i] - np.floor(dectime[i]))) == 0 or (i == 0):
+                if (dectime[i] - np.floor(dectime[i])) == 0 or (i == 0):
                     Twater = np.mean(Ta[jday[0] == np.floor(dectime[i])])
             # Nocturnal cloudfraction from Offerle et al. 2003
             if (dectime[i] - np.floor(dectime[i])) == 0:
@@ -1152,14 +1621,19 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
                     alt = altitude[0][daylines]
                     alt2 = np.where(alt > 1)
                     rise = alt2[0][0]
-                    [_, CI, _, _, _] = clearnessindex_2013b(zen[0, i + rise + 1], jday[0, i + rise + 1],
-                                                            Ta[i + rise + 1],
-                                                            RH[i + rise + 1] / 100., radG[i + rise + 1], location,
-                                                            P[i + rise + 1])  # i+rise+1 to match matlab code. correct?
-                    if (CI > 1.) or (CI == np.inf):
-                        CI = 1.
+                    [_, CI, _, _, _] = clearnessindex_2013b(
+                        zen[0, i + rise + 1],
+                        jday[0, i + rise + 1],
+                        Ta[i + rise + 1],
+                        RH[i + rise + 1] / 100.0,
+                        radG[i + rise + 1],
+                        location,
+                        P[i + rise + 1],
+                    )  # i+rise+1 to match matlab code. correct?
+                    if (CI > 1.0) or (CI == np.inf):
+                        CI = 1.0
                 else:
-                    CI = 1.
+                    CI = 1.0
 
             # if altitude[0][i] > 0:
             # #     # radI[i] = (radG[i] - radD[i])/np.sin(altitude[0][i] * np.pi/180)
@@ -1172,21 +1646,142 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
 
             # radI[i] = radI[i]/np.sin(altitude[0][i] * np.pi/180)
 
-            Tmrt, Kdown, Kup, Ldown, Lup, Tg, ea, esky, I0, CI, shadow, firstdaytime, timestepdec, timeadd, \
-                    Tgmap1, Tgmap1E, Tgmap1S, Tgmap1W, Tgmap1N, Keast, Ksouth, Kwest, Knorth, Least, \
-                    Lsouth, Lwest, Lnorth, KsideI, TgOut1, TgOut, radIout, radDout, \
-                    Lside, Lsky_patch_characteristics, CI_Tg, CI_TgG, KsideD, \
-                        dRad, Kside, steradians, voxelTable = so.Solweig_2022a_calc(
-                        i, dsm, scale, rows, cols, svf, svfN, svfW, svfE, svfS, svfveg,
-                        svfNveg, svfEveg, svfSveg, svfWveg, svfaveg, svfEaveg, svfSaveg, svfWaveg, svfNaveg, \
-                        vegdsm, vegdsm2, albedo_b, absK, absL, ewall, Fside, Fup, Fcyl, altitude[0][i],
-                        azimuth[0][i] + rotate_deg, zen[0][i], jday[0][i], usevegdem, onlyglobal, buildings, location,
-                        psi[0][i], landcover, lcgrid, dectime[i], altmax[0][i], wallaspect,
-                        wallheight, cyl, elvis, Ta[i], RH[i], radG[i], radD[i], radI[i], P[i], amaxvalue,
-                        bush, Twater, TgK, Tstart, alb_grid, emis_grid, TgK_wall, Tstart_wall, TmaxLST,
-                        TmaxLST_wall, first, second, svfalfa, svfbuveg, firstdaytime, timeadd, timestepdec, 
-                        Tgmap1, Tgmap1E, Tgmap1S, Tgmap1W, Tgmap1N, CI, TgOut1, diffsh, shmat, vegshmat, vbshvegshmat, 
-                        anisotropic_sky, asvf, patch_option, voxelMaps, voxelTable, Ws[i], wallScheme, timeStep, steradians, walls_scheme, dirwalls_scheme)
+            (
+                Tmrt,
+                Kdown,
+                Kup,
+                Ldown,
+                Lup,
+                Tg,
+                ea,
+                esky,
+                I0,
+                CI,
+                shadow,
+                firstdaytime,
+                timestepdec,
+                timeadd,
+                Tgmap1,
+                Tgmap1E,
+                Tgmap1S,
+                Tgmap1W,
+                Tgmap1N,
+                Keast,
+                Ksouth,
+                Kwest,
+                Knorth,
+                Least,
+                Lsouth,
+                Lwest,
+                Lnorth,
+                KsideI,
+                TgOut1,
+                TgOut,
+                radIout,
+                radDout,
+                Lside,
+                Lsky_patch_characteristics,
+                CI_Tg,
+                CI_TgG,
+                KsideD,
+                dRad,
+                Kside,
+                steradians,
+                voxelTable,
+            ) = so.Solweig_2022a_calc(
+                i,
+                dsm,
+                scale,
+                rows,
+                cols,
+                svf,
+                svfN,
+                svfW,
+                svfE,
+                svfS,
+                svfveg,
+                svfNveg,
+                svfEveg,
+                svfSveg,
+                svfWveg,
+                svfaveg,
+                svfEaveg,
+                svfSaveg,
+                svfWaveg,
+                svfNaveg,
+                vegdsm,
+                vegdsm2,
+                albedo_b,
+                absK,
+                absL,
+                ewall,
+                Fside,
+                Fup,
+                Fcyl,
+                altitude[0][i],
+                azimuth[0][i] + rotate_deg,
+                zen[0][i],
+                jday[0][i],
+                usevegdem,
+                onlyglobal,
+                buildings,
+                location,
+                psi[0][i],
+                landcover,
+                lcgrid,
+                dectime[i],
+                altmax[0][i],
+                wallaspect,
+                wallheight,
+                cyl,
+                elvis,
+                Ta[i],
+                RH[i],
+                radG[i],
+                radD[i],
+                radI[i],
+                P[i],
+                amaxvalue,
+                bush,
+                Twater,
+                TgK,
+                Tstart,
+                alb_grid,
+                emis_grid,
+                TgK_wall,
+                Tstart_wall,
+                TmaxLST,
+                TmaxLST_wall,
+                first,
+                second,
+                svfalfa,
+                svfbuveg,
+                firstdaytime,
+                timeadd,
+                timestepdec,
+                Tgmap1,
+                Tgmap1E,
+                Tgmap1S,
+                Tgmap1W,
+                Tgmap1N,
+                CI,
+                TgOut1,
+                diffsh,
+                shmat,
+                vegshmat,
+                vbshvegshmat,
+                anisotropic_sky,
+                asvf,
+                patch_option,
+                voxelMaps,
+                voxelTable,
+                Ws[i],
+                wallScheme,
+                timeStep,
+                steradians,
+                walls_scheme,
+                dirwalls_scheme,
+            )
 
             # Tmrt, Kdown, Kup, Ldown, Lup, Tg, ea, esky, I0, CI, shadow, firstdaytime, timestepdec, timeadd, \
             #         Tgmap1, Tgmap1E, Tgmap1S, Tgmap1W, Tgmap1N, Keast, Ksouth, Kwest, Knorth, Least, \
@@ -1198,10 +1793,8 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
             #             psi[0][i], landcover, lcgrid, dectime[i], altmax[0][i], wallaspect,
             #             wallheight, cyl, elvis, Ta[i], RH[i], radG[i], radD[i], radI[i], P[i], amaxvalue,
             #             bush, Twater, TgK, Tstart, alb_grid, emis_grid, TgK_wall, Tstart_wall, TmaxLST,
-            #             TmaxLST_wall, first, second, svfalfa, svfbuveg, firstdaytime, timeadd, timestepdec, 
+            #             TmaxLST_wall, first, second, svfalfa, svfbuveg, firstdaytime, timeadd, timestepdec,
             #             Tgmap1, Tgmap1E, Tgmap1S, Tgmap1W, Tgmap1N, CI, TgOut1, diffsh, ani)
-
-
 
             # Tmrt, Kdown, Kup, Ldown, Lup, Tg, ea, esky, I0, CI, shadow, firstdaytime, timestepdec, timeadd, \
             # Tgmap1, timeaddE, Tgmap1E, timeaddS, Tgmap1S, timeaddW, Tgmap1W, timeaddN, Tgmap1N, \
@@ -1231,7 +1824,7 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
                 ax.set_xlabel('Decimal time')
                 ax.set_title('UTC' + str(int(utc)))
                 ax.legend()
-                fig.savefig(outputDir + '/metCheck.png', dpi=150)                
+                fig.savefig(outputDir + '/metCheck.png', dpi=150)
 
             tmrtplot = tmrtplot + Tmrt
 
@@ -1293,7 +1886,7 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
             #         f_handle.close()
 
             # Write to POIs
-            if not poisxy is None:              
+            if poisxy is not None:
                 for k in range(0, poisxy.shape[0]):
                     poi_save = np.zeros((1, 41))
                     poi_save[0, 0] = YYYY[0][i]
@@ -1331,12 +1924,23 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
                     poi_save[0, 32] = KsideI[int(poisxy[k, 2]), int(poisxy[k, 1])]
                     # Recalculating wind speed based on powerlaw
                     WsPET = (1.1 / sensorheight) ** 0.2 * Ws[i]
-                    WsUTCI = (10. / sensorheight) ** 0.2 * Ws[i]
-                    resultPET = p._PET(Ta[i], RH[i], Tmrt[int(poisxy[k, 2]), int(poisxy[k, 1])], WsPET,
-                                        mbody, age, ht, activity, clo, sex)
+                    WsUTCI = (10.0 / sensorheight) ** 0.2 * Ws[i]
+                    resultPET = p._PET(
+                        Ta[i],
+                        RH[i],
+                        Tmrt[int(poisxy[k, 2]), int(poisxy[k, 1])],
+                        WsPET,
+                        mbody,
+                        age,
+                        ht,
+                        activity,
+                        clo,
+                        sex,
+                    )
                     poi_save[0, 33] = resultPET
-                    resultUTCI = utci.utci_calculator(Ta[i], RH[i], Tmrt[int(poisxy[k, 2]), int(poisxy[k, 1])],
-                                                        WsUTCI)
+                    resultUTCI = utci.utci_calculator(
+                        Ta[i], RH[i], Tmrt[int(poisxy[k, 2]), int(poisxy[k, 1])], WsUTCI
+                    )
                     poi_save[0, 34] = resultUTCI
                     poi_save[0, 35] = CI_Tg
                     poi_save[0, 36] = CI_TgG
@@ -1353,28 +1957,64 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
             # If wall temperature parameterization scheme is in use
             if folderWallScheme:
                 # Store wall data for output
-                if not woisxy is None:
+                if woisxy is not None:
                     for k in range(0, woisxy.shape[0]):
-                        temp_wall = voxelTable.loc[((voxelTable['ypos'] == woisxy[k, 2]) & (voxelTable['xpos'] == woisxy[k, 1])), 'wallTemperature'].to_numpy()
-                        K_in = voxelTable.loc[((voxelTable['ypos'] == woisxy[k, 2]) & (voxelTable['xpos'] == woisxy[k, 1])), 'K_in'].to_numpy()
-                        L_in = voxelTable.loc[((voxelTable['ypos'] == woisxy[k, 2]) & (voxelTable['xpos'] == woisxy[k, 1])), 'L_in'].to_numpy()
-                        wallShade = voxelTable.loc[((voxelTable['ypos'] == woisxy[k, 2]) & (voxelTable['xpos'] == woisxy[k, 1])), 'wallShade'].to_numpy()
+                        temp_wall = voxelTable.loc[
+                            (
+                                (voxelTable['ypos'] == woisxy[k, 2])
+                                & (voxelTable['xpos'] == woisxy[k, 1])
+                            ),
+                            'wallTemperature',
+                        ].to_numpy()
+                        K_in = voxelTable.loc[
+                            (
+                                (voxelTable['ypos'] == woisxy[k, 2])
+                                & (voxelTable['xpos'] == woisxy[k, 1])
+                            ),
+                            'K_in',
+                        ].to_numpy()
+                        L_in = voxelTable.loc[
+                            (
+                                (voxelTable['ypos'] == woisxy[k, 2])
+                                & (voxelTable['xpos'] == woisxy[k, 1])
+                            ),
+                            'L_in',
+                        ].to_numpy()
+                        wallShade = voxelTable.loc[
+                            (
+                                (voxelTable['ypos'] == woisxy[k, 2])
+                                & (voxelTable['xpos'] == woisxy[k, 1])
+                            ),
+                            'wallShade',
+                        ].to_numpy()
                         temp_all = np.concatenate([temp_wall, K_in, L_in, wallShade])
                         # temp_all = np.concatenate([temp_wall])
                         # wall_data = np.zeros((1, 7 + temp_wall.shape[0]))
                         wall_data = np.zeros((1, 7 + temp_all.shape[0]))
                         # Part of file name (wallid), i.e. WOI_wallid.txt
-                        data_out = outputDir + '/WOI_' + str(woiname[k]) + '.txt'                    
+                        data_out = outputDir + '/WOI_' + str(woiname[k]) + '.txt'
                         if i == 0:
                             # Output file header
-                            #header = 'yyyy id   it imin dectime Ta  SVF Ts'
-                            header = 'yyyy id   it imin dectime Ta  SVF' + ' Ts' * temp_wall.shape[0] + ' Kin' * K_in.shape[0] + ' Lin' * L_in.shape[0] + ' shade' * wallShade.shape[0]
+                            # header = 'yyyy id   it imin dectime Ta  SVF Ts'
+                            header = (
+                                'yyyy id   it imin dectime Ta  SVF'
+                                + ' Ts' * temp_wall.shape[0]
+                                + ' Kin' * K_in.shape[0]
+                                + ' Lin' * L_in.shape[0]
+                                + ' shade' * wallShade.shape[0]
+                            )
                             # Part of file name (wallid), i.e. WOI_wallid.txt
                             # woiname = voxelTable.loc[((voxelTable['ypos'] == woisxy[k, 2]) & (voxelTable['xpos'] == woisxy[k, 1])), 'wallId'].to_numpy()[0]
-                            woi_save = []  # 
-                            np.savetxt(data_out, woi_save,  delimiter=' ', header=header, comments='')
+                            woi_save = []  #
+                            np.savetxt(
+                                data_out,
+                                woi_save,
+                                delimiter=' ',
+                                header=header,
+                                comments='',
+                            )
                         # Fill wall_data with variables
-                        wall_data[0, 0] = YYYY[0][i] 
+                        wall_data[0, 0] = YYYY[0][i]
                         wall_data[0, 1] = jday[0][i]
                         wall_data[0, 2] = hours[i]
                         wall_data[0, 3] = minu[i]
@@ -1384,16 +2024,27 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
                         wall_data[0, 7:] = temp_all
 
                         # Num format for output file data
-                        woi_numformat = '%d %d %d %d %.5f %.2f %.2f' + ' %.2f' * temp_all.shape[0]
+                        woi_numformat = (
+                            '%d %d %d %d %.5f %.2f %.2f' + ' %.2f' * temp_all.shape[0]
+                        )
                         # Open file, add data, save
                         f_handle = open(data_out, 'ab')
                         np.savetxt(f_handle, wall_data, fmt=woi_numformat)
-                        f_handle.close()                
+                        f_handle.close()
 
                 # Save wall temperature/radiation as NetCDF
                 if wallNetCDF:
                     netcdf_output = outputDir + '/walls.nc'
-                    walls_as_netcdf(voxelTable, rows, cols, met_for_xarray, i, dsm, filepath_dsm, netcdf_output)
+                    walls_as_netcdf(
+                        voxelTable,
+                        rows,
+                        cols,
+                        met_for_xarray,
+                        i,
+                        dsm,
+                        filepath_dsm,
+                        netcdf_output,
+                    )
 
             if hours[i] < 10:
                 XH = '0'
@@ -1405,38 +2056,145 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
                 XM = ''
 
             if outputTmrt:
-                saveraster(gdal_dsm, outputDir + '/Tmrt_' + str(int(YYYY[0, i])) + '_' + str(int(DOY[i]))
-                                + '_' + XH + str(int(hours[i])) + XM + str(int(minu[i])) + w + '.tif', Tmrt)
+                saveraster(
+                    gdal_dsm,
+                    outputDir
+                    + '/Tmrt_'
+                    + str(int(YYYY[0, i]))
+                    + '_'
+                    + str(int(DOY[i]))
+                    + '_'
+                    + XH
+                    + str(int(hours[i]))
+                    + XM
+                    + str(int(minu[i]))
+                    + w
+                    + '.tif',
+                    Tmrt,
+                )
             if outputKup:
-                saveraster(gdal_dsm, outputDir + '/Kup_' + str(int(YYYY[0, i])) + '_' + str(int(DOY[i]))
-                                + '_' + XH + str(int(hours[i])) + XM + str(int(minu[i])) + w + '.tif', Kup)
+                saveraster(
+                    gdal_dsm,
+                    outputDir
+                    + '/Kup_'
+                    + str(int(YYYY[0, i]))
+                    + '_'
+                    + str(int(DOY[i]))
+                    + '_'
+                    + XH
+                    + str(int(hours[i]))
+                    + XM
+                    + str(int(minu[i]))
+                    + w
+                    + '.tif',
+                    Kup,
+                )
             if outputKdown:
-                saveraster(gdal_dsm, outputDir + '/Kdown_' + str(int(YYYY[0, i])) + '_' + str(int(DOY[i]))
-                                + '_' + XH + str(int(hours[i])) + XM + str(int(minu[i])) + w + '.tif', Kdown)
+                saveraster(
+                    gdal_dsm,
+                    outputDir
+                    + '/Kdown_'
+                    + str(int(YYYY[0, i]))
+                    + '_'
+                    + str(int(DOY[i]))
+                    + '_'
+                    + XH
+                    + str(int(hours[i]))
+                    + XM
+                    + str(int(minu[i]))
+                    + w
+                    + '.tif',
+                    Kdown,
+                )
             if outputLup:
-                saveraster(gdal_dsm, outputDir + '/Lup_' + str(int(YYYY[0, i])) + '_' + str(int(DOY[i]))
-                                + '_' + XH + str(int(hours[i])) + XM + str(int(minu[i])) + w + '.tif', Lup)
+                saveraster(
+                    gdal_dsm,
+                    outputDir
+                    + '/Lup_'
+                    + str(int(YYYY[0, i]))
+                    + '_'
+                    + str(int(DOY[i]))
+                    + '_'
+                    + XH
+                    + str(int(hours[i]))
+                    + XM
+                    + str(int(minu[i]))
+                    + w
+                    + '.tif',
+                    Lup,
+                )
             if outputLdown:
-                saveraster(gdal_dsm, outputDir + '/Ldown_' + str(int(YYYY[0, i])) + '_' + str(int(DOY[i]))
-                                + '_' + XH + str(int(hours[i])) + XM + str(int(minu[i])) + w + '.tif', Ldown)
+                saveraster(
+                    gdal_dsm,
+                    outputDir
+                    + '/Ldown_'
+                    + str(int(YYYY[0, i]))
+                    + '_'
+                    + str(int(DOY[i]))
+                    + '_'
+                    + XH
+                    + str(int(hours[i]))
+                    + XM
+                    + str(int(minu[i]))
+                    + w
+                    + '.tif',
+                    Ldown,
+                )
             if outputSh:
-                saveraster(gdal_dsm, outputDir + '/Shadow_' + str(int(YYYY[0, i])) + '_' + str(int(DOY[i]))
-                                + '_' + XH + str(int(hours[i])) + XM + str(int(minu[i])) + w + '.tif', shadow)
-                
+                saveraster(
+                    gdal_dsm,
+                    outputDir
+                    + '/Shadow_'
+                    + str(int(YYYY[0, i]))
+                    + '_'
+                    + str(int(DOY[i]))
+                    + '_'
+                    + XH
+                    + str(int(hours[i]))
+                    + XM
+                    + str(int(minu[i]))
+                    + w
+                    + '.tif',
+                    shadow,
+                )
+
             if outputKdiff:
-                saveraster(gdal_dsm, outputDir + '/Kdiff_' + str(int(YYYY[0, i])) + '_' + str(int(DOY[i]))
-                                + '_' + XH + str(int(hours[i])) + XM + str(int(minu[i])) + w + '.tif', dRad)           
+                saveraster(
+                    gdal_dsm,
+                    outputDir
+                    + '/Kdiff_'
+                    + str(int(YYYY[0, i]))
+                    + '_'
+                    + str(int(DOY[i]))
+                    + '_'
+                    + XH
+                    + str(int(hours[i]))
+                    + XM
+                    + str(int(minu[i]))
+                    + w
+                    + '.tif',
+                    dRad,
+                )
 
             # Sky view image of patches
-            if ((anisotropic_sky == 1) & (i == 0) & (not poisxy is None)):
-                    for k in range(poisxy.shape[0]):
-                        Lsky_patch_characteristics[:,2] = patch_characteristics[:,k]
-                        skyviewimage_out = outputDir + '/POI_' + str(poiname[k]) + '.png'
-                        PolarBarPlot(Lsky_patch_characteristics, altitude[0][i], azimuth[0][i], 'Hemisphere partitioning', skyviewimage_out, 0, 5, 0)
+            if (anisotropic_sky == 1) & (i == 0) & (poisxy is not None):
+                for k in range(poisxy.shape[0]):
+                    Lsky_patch_characteristics[:, 2] = patch_characteristics[:, k]
+                    skyviewimage_out = outputDir + '/POI_' + str(poiname[k]) + '.png'
+                    PolarBarPlot(
+                        Lsky_patch_characteristics,
+                        altitude[0][i],
+                        azimuth[0][i],
+                        'Hemisphere partitioning',
+                        skyviewimage_out,
+                        0,
+                        5,
+                        0,
+                    )
 
         # Save files for Tree Planter
         if outputTreeplanter:
-            feedback.setProgressText("Saving files for Tree Planter tool")
+            feedback.setProgressText('Saving files for Tree Planter tool')
             # Save DSM
             copyfile(filepath_dsm, outputDir + '/DSM.tif')
 
@@ -1446,22 +2204,61 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
 
             # Saving settings from SOLWEIG for SOLWEIG1D in TreePlanter
             settingsHeader = 'UTC, posture, onlyglobal, landcover, anisotropic, cylinder, albedo_walls, albedo_ground, emissivity_walls, emissivity_ground, absK, absL, elevation, patch_option'
-            settingsFmt = '%i', '%i', '%i', '%i', '%i', '%i', '%1.2f', '%1.2f', '%1.2f', '%1.2f', '%1.2f', '%1.2f', '%1.2f', '%i'
-            settingsData = np.array([[utc, pos, onlyglobal, landcover, anisotropic_sky, cyl, albedo_b, albedo_g, ewall, eground, absK, absL, alt, patch_option]])
-            np.savetxt(outputDir + '/treeplantersettings.txt', settingsData, fmt=settingsFmt, header=settingsHeader, delimiter=' ')
+            settingsFmt = (
+                '%i',
+                '%i',
+                '%i',
+                '%i',
+                '%i',
+                '%i',
+                '%1.2f',
+                '%1.2f',
+                '%1.2f',
+                '%1.2f',
+                '%1.2f',
+                '%1.2f',
+                '%1.2f',
+                '%i',
+            )
+            settingsData = np.array(
+                [
+                    [
+                        utc,
+                        pos,
+                        onlyglobal,
+                        landcover,
+                        anisotropic_sky,
+                        cyl,
+                        albedo_b,
+                        albedo_g,
+                        ewall,
+                        eground,
+                        absK,
+                        absL,
+                        alt,
+                        patch_option,
+                    ]
+                ]
+            )
+            np.savetxt(
+                outputDir + '/treeplantersettings.txt',
+                settingsData,
+                fmt=settingsFmt,
+                header=settingsHeader,
+                delimiter=' ',
+            )
 
         # Copying met file for SpatialTC
         copyfile(inputMet, outputDir + '/metforcing.txt')
-        
+
         tmrtplot = tmrtplot / Ta.__len__()  # fix average Tmrt instead of sum, 20191022
         saveraster(gdal_dsm, outputDir + '/Tmrt_average.tif', tmrtplot)
-        feedback.setProgressText("SOLWEIG: Model calculation finished.")
+        feedback.setProgressText('SOLWEIG: Model calculation finished.')
 
         return {self.OUTPUT_DIR: outputDir}
-    
+
     def name(self):
-        """
-        Returns the algorithm name, used for identifying the algorithm. This
+        """Returns the algorithm name, used for identifying the algorithm. This
         string should be fixed for the algorithm, and must not be localised.
         The name should be unique within each provider. Names should contain
         lowercase alphanumeric characters only and no spaces or other
@@ -1470,22 +2267,19 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
         return 'Outdoor Thermal Comfort: SOLWEIG'
 
     def displayName(self):
-        """
-        Returns the translated algorithm name, which should be used for any
+        """Returns the translated algorithm name, which should be used for any
         user-visible display of the algorithm name.
         """
         return self.tr('Outdoor Thermal Comfort: SOLWEIG v2022a')
 
     def group(self):
-        """
-        Returns the name of the group this algorithm belongs to. This string
+        """Returns the name of the group this algorithm belongs to. This string
         should be localised.
         """
         return self.tr(self.groupId())
 
     def groupId(self):
-        """
-        Returns the unique ID of the group this algorithm belongs to. This
+        """Returns the unique ID of the group this algorithm belongs to. This
         string should be fixed for the algorithm, and must not be localised.
         The group id should be unique within each provider. Group id should
         contain lowercase alphanumeric characters only and no spaces or other
@@ -1494,30 +2288,34 @@ class ProcessingSOLWEIGAlgorithm(QgsProcessingAlgorithm):
         return 'Processor'
 
     def shortHelpString(self):
-        return self.tr('SOLWEIG (v2022a) is a model which can be used to estimate spatial variations of 3D radiation fluxes and '
-                       'mean radiant temperature (Tmrt) in complex urban settings. The SOLWEIG model follows the same '
-                       'approach commonly adopted to observe Tmrt, with shortwave and longwave radiation fluxes from  '
-                       'six directions being individually calculated to derive Tmrt. The model requires a limited number '
-                       'of inputs, such as direct, diffuse and global shortwave radiation, air temperature, relative '
-                       'humidity, urban geometry and geographical information (latitude, longitude and elevation). '
-                       'Additional vegetation and ground cover information can also be used to imporove the estimation of Tmrt.\n'
-                       '\n'
-                       'Tools to generate sky view factors, wall height and aspect etc. is available in the pre-processing past in UMEP\n'
-                       '\n'
-                       '------------\n'
-                       '\n'
-                       'Full manual available via the <b>Help</b>-button.')
+        return self.tr(
+            'SOLWEIG (v2022a) is a model which can be used to estimate spatial variations of 3D radiation fluxes and '
+            'mean radiant temperature (Tmrt) in complex urban settings. The SOLWEIG model follows the same '
+            'approach commonly adopted to observe Tmrt, with shortwave and longwave radiation fluxes from  '
+            'six directions being individually calculated to derive Tmrt. The model requires a limited number '
+            'of inputs, such as direct, diffuse and global shortwave radiation, air temperature, relative '
+            'humidity, urban geometry and geographical information (latitude, longitude and elevation). '
+            'Additional vegetation and ground cover information can also be used to imporove the estimation of Tmrt.\n'
+            '\n'
+            'Tools to generate sky view factors, wall height and aspect etc. is available in the pre-processing past in UMEP\n'
+            '\n'
+            '------------\n'
+            '\n'
+            'Full manual available via the <b>Help</b>-button.'
+        )
 
     def helpUrl(self):
-        url = "https://umep-docs.readthedocs.io/en/latest/processor/Outdoor%20Thermal%20Comfort%20SOLWEIG.html"
+        url = 'https://umep-docs.readthedocs.io/en/latest/processor/Outdoor%20Thermal%20Comfort%20SOLWEIG.html'
         return url
 
     def tr(self, string):
         return QCoreApplication.translate('Processing', string)
 
     def icon(self):
-        cmd_folder = Path(os.path.split(inspect.getfile(inspect.currentframe()))[0]).parent
-        icon = QIcon(str(cmd_folder) + "/icons/icon_solweig.png")
+        cmd_folder = Path(
+            os.path.split(inspect.getfile(inspect.currentframe()))[0]
+        ).parent
+        icon = QIcon(str(cmd_folder) + '/icons/icon_solweig.png')
         return icon
 
     def createInstance(self):
